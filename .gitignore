@@ -43,3 +43,6 @@ frontend/.vite/
 .ruff_cache/
 .coverage
 .DS_Store
+
+frontend/test-results/
+frontend/playwright-report/

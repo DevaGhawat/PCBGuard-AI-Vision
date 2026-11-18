@@ -13,7 +13,7 @@
 ## Stage 1 — Working web annotator
 - [x] FastAPI health, validated single/pair upload, SQLite image metadata, and stored image retrieval.
   Verification before GitHub publication passed all 16 pytest tests, including the three dataset tests. Starlette emitted one TestClient deprecation warning.
-- [ ] React + Konva: draw/resize/delete defect boxes, assign class, inspect reference image.
+- [x] Milestone 2A — React/TypeScript/Konva upload, reference panel, draw/select/move/resize/delete, six classes, undo/redo, zoom/pan, and original-pixel coordinates. Five unit tests, one real-browser workflow, and 16 Python tests passed. Annotation state is frontend-local.
 - [ ] SQLite annotations/projects/images and save/reload endpoints.
 - [ ] Export COCO JSON + actual images in ZIP; automated validation test.
 - [ ] One-command CPU Docker setup verified from a clean checkout.

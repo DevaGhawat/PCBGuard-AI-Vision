@@ -1,0 +1,97 @@
+export type Box = {
+  id: string;
+  class_id: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+export type Point = { x: number; y: number };
+export type View = Point & { scale: number };
+export type Size = { width: number; height: number };
+export const classes = [
+  "Open",
+  "Short",
+  "Mousebite",
+  "Spur",
+  "Copper",
+  "Pin-hole",
+];
+export const colors = [
+  "#e85d5d",
+  "#d79226",
+  "#27a684",
+  "#6989ed",
+  "#b66ad8",
+  "#d65d9a",
+];
+export function imagePoint(point: Point, view: View): Point {
+  return {
+    x: (point.x - view.x) / view.scale,
+    y: (point.y - view.y) / view.scale,
+  };
+}
+export function clampPoint(point: Point, size: Size): Point {
+  return {
+    x: Math.max(0, Math.min(size.width, point.x)),
+    y: Math.max(0, Math.min(size.height, point.y)),
+  };
+}
+export function drawnBox(start: Point, end: Point, size: Size) {
+  const a = clampPoint(start, size),
+    b = clampPoint(end, size);
+  return {
+    x: Math.min(a.x, b.x),
+    y: Math.min(a.y, b.y),
+    width: Math.abs(a.x - b.x),
+    height: Math.abs(a.y - b.y),
+  };
+}
+export function validBox(box: Box, size: Size): boolean {
+  return (
+    [box.x, box.y, box.width, box.height].every(Number.isFinite) &&
+    Number.isInteger(box.class_id) &&
+    box.class_id >= 0 &&
+    box.class_id < 6 &&
+    box.width >= 1 &&
+    box.height >= 1 &&
+    box.x >= 0 &&
+    box.y >= 0 &&
+    box.x + box.width <= size.width + 1e-6 &&
+    box.y + box.height <= size.height + 1e-6
+  );
+}
+export type History = { past: Box[][]; present: Box[]; future: Box[][] };
+export const emptyHistory = (): History => ({
+  past: [],
+  present: [],
+  future: [],
+});
+export function commit(history: History, boxes: Box[], size: Size): History {
+  if (
+    !boxes.every((box) => validBox(box, size)) ||
+    new Set(boxes.map((b) => b.id)).size !== boxes.length
+  )
+    return history;
+  return {
+    past: [...history.past, history.present],
+    present: boxes,
+    future: [],
+  };
+}
+export function undo(h: History): History {
+  if (!h.past.length) return h;
+  return {
+    past: h.past.slice(0, -1),
+    present: h.past[h.past.length - 1],
+    future: [h.present, ...h.future],
+  };
+}
+export function redo(h: History): History {
+  if (!h.future.length) return h;
+  return {
+    past: [...h.past, h.present],
+    present: h.future[0],
+    future: h.future.slice(1),
+  };
+}

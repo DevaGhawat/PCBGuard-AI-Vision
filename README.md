@@ -2,7 +2,33 @@
 
 Project repository — [PCBGuard-AI-Vision](https://github.com/DevaGhawat/PCBGuard-AI-Vision).
 
-**Status** · Stage 0 dataset preparation and Stage 1 Milestone 1 are complete. The FastAPI backend supports image upload, retrieval, and persistent metadata. The annotation UI, detector, QA, and Docker deployment are planned.
+**Status** · Stage 0 and Stage 1 Milestones 1 and 2A are complete. FastAPI supports image upload and retrieval. The React/Konva editor supports manual annotations in browser memory. Annotation persistence is the next milestone.
+
+## Run the annotation editor
+
+Start the API as described below. In a second terminal from the project root, run:
+
+```powershell
+npm ci --prefix frontend
+npm run dev --prefix frontend
+```
+
+Open http://127.0.0.1:5173. Vite proxies `/api` requests to port 8000. Use Node 24 or a compatible current Node release.
+
+Upload a tested JPEG/PNG and optional reference. Choose a class and drag in Draw mode. Select mode supports moving boxes and resizing with corner handles. The annotation list selects boxes for class changes or deletion. Undo/Redo cover annotation edits. Pan mode moves the view, and zoom and Fit affect only display transforms. Coordinates remain original-image pixels. Resizes outside the image are rejected and moves are bounded.
+
+Annotations exist only in the current page session. Refreshing the page loses them, and replacing an annotated image asks for confirmation. Uploaded image files remain on the backend.
+
+```powershell
+npm test --prefix frontend
+npm run build --prefix frontend
+npx --prefix frontend playwright install chromium
+npm run test:e2e --prefix frontend
+```
+
+The browser test starts both servers and uses synthetic images with a separate database and uploads under ignored `storage/browser-test*` paths. Stop existing servers on ports 8000 and 5173 before running it. Verification passed five coordinate/history tests, one real-browser upload/edit workflow, and all 16 Python tests (including three dataset tests).
+
+Known tooling notices include a bundle above Vite's 500 kB warning threshold, the existing Starlette TestClient deprecation, and five npm high-severity development dependency advisories involving the glob-matching dependency chain. Public deployment and annotation persistence remain pending.
 
 ## Run the upload API
 
