@@ -1,0 +1,39 @@
+# PCBGuard — execution plan for Codex
+
+**Status:** Stage 0 verified on the official DeepPCB dataset. Application implementation and model training are pending. See [Stage 0 validation](docs/STAGE_0_VALIDATION.md) for commands and results.
+
+## Stage 0 — Git initialization, dataset acquisition, and validation
+
+- [x] Read project instructions, blueprint, course requirements, and dataset scripts/tests.
+- [x] Initialize local Git and verify data, reports, and weights are ignored or excluded from staging.
+- [x] Clone official DeepPCB, inspect its manifests, and audit all 1,500 pairs.
+- [x] Preserve official test membership and verify the seed-42 850/150/500 YOLO conversion.
+- [x] Visually inspect 20 train/validation overlays and pass all three existing tests.
+
+## Stage 1 — Working web annotator
+- [ ] FastAPI app + health endpoint; upload and image pair storage.
+- [ ] React + Konva: draw/resize/delete defect boxes, assign class, inspect reference image.
+- [ ] SQLite annotations/projects/images and save/reload endpoints.
+- [ ] Export COCO JSON + actual images in ZIP; automated validation test.
+- [ ] One-command CPU Docker setup verified from a clean checkout.
+
+**Stage 1 acceptance:** Upload a tested+reference pair, manually label it, save, reload, and export a valid COCO dataset from UI.
+
+## Stage 2 — AI assist and QA
+- [ ] Launch YOLO11n training smoke test; prepare checkpoint/fallback handling.
+- [ ] Fine-tune YOLO11n using only train/val; document hyperparameters and validation. Optional YOLO11s comparison only after MVP.
+- [ ] Live FastAPI `/predict` with correct six-class labels; UI accept/reject/correct buttons.
+- [ ] OpenCV paired diff candidates and QA matching against current annotations with both `possible_missing_defect` and `possible_boundary_error`.
+- [ ] Persist timing, edits, accept/reject and warning review actions.
+
+**Stage 2 acceptance:** Actual live inference → proposal correction → discrepancy flags → save/export works in the app, not a separate script.
+
+## Stage 3 — Evidence and submission
+- [ ] Model test metrics: mAP@50, mAP@50:95, per-class P/R, latency and visible failures.
+- [ ] Human effort: condition A manual, B YOLO, C YOLO+QA, equal reference access, balanced images and event logs.
+- [ ] QA: real missed-defect recovery + false-alert rate; synthetic missing/shifted box robustness as **separate** tests.
+- [ ] Report limitations: artificial defects, near-duplicate/layout risk, single annotator if applicable, licensing.
+- [ ] Reproducible evaluation scripts; model weights provenance; CPU Docker build.
+- [ ] Prepare report, demo video, GitHub source, standard exported annotated dataset with images.
+
+**Cut first if behind:** dashboard polish → YOLO11s comparison → augmentation ablation. Never cut upload/edit/save/export, live AI assistance, effort evaluation, or documented reproducibility.
