@@ -120,3 +120,31 @@ test("saved boxes survive refresh and reload protects unsaved changes", async ({
   await expect(page.locator(".annotation")).toHaveCount(1);
   await expect(page.locator(".local")).toHaveText("No unsaved changes");
 });
+
+test('COCO download warns about unsaved edits and exports persisted data', async ({page}) => {
+  await page.goto('http://127.0.0.1:15173');
+  const image = await page.evaluate(async () => {
+    const canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;
+    const blob=await new Promise<Blob>(r=>canvas.toBlob(b=>r(b!)));
+    const form=new FormData();form.append('image',blob,'export.png');
+    return (await fetch('/api/images',{method:'POST',body:form})).json();
+  });
+  await page.reload();
+  await page.getByLabel('Previously uploaded images').selectOption(image.id);
+  await expect(page.getByRole('status')).toContainText('Ready to annotate');
+  const bounds=(await page.locator('.canvas').boundingBox())!;
+  await page.mouse.move(bounds.x+80,bounds.y+80);await page.mouse.down();
+  await page.mouse.move(bounds.x+160,bounds.y+160);await page.mouse.up();
+  page.once('dialog',dialog=>dialog.dismiss());
+  await page.getByRole('button',{name:'Download COCO ZIP'}).click();
+  await expect(page.locator('.local')).toHaveText('Unsaved changes');
+  page.once('dialog',dialog=>dialog.accept());
+  const pending=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Download COCO ZIP'}).click();
+  const download=await pending;
+  expect(download.suggestedFilename()).toBe('pcbguard-coco.zip');
+  expect(await download.failure()).toBeNull();
+  const saved=await page.request.get(`http://127.0.0.1:15173/api/images/${image.id}/annotations`);
+  expect((await saved.json()).annotations).toHaveLength(0);
+  await expect(page.locator('.annotation')).toHaveCount(1);
+});

@@ -6,9 +6,12 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 import os
 import shutil
+import json
+from tempfile import SpooledTemporaryFile
+from zipfile import ZipFile, ZIP_DEFLATED
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import ForeignKey, create_engine, delete, make_url, select
@@ -130,6 +133,57 @@ def create_app(
     @api.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @api.get("/api/export/coco")
+    def export_coco() -> StreamingResponse:
+        package = SpooledTemporaryFile(max_size=8 * 1024 * 1024)
+        names = ("open", "short", "mousebite", "spur", "copper", "pin-hole")
+        coco = {
+            "images": [], "annotations": [],
+            "categories": [{"id": i + 1, "name": name, "supercategory": "pcb_defect"}
+                           for i, name in enumerate(names)],
+        }
+        try:
+            with Session(engine) as session, session.begin(), ZipFile(package, "w", ZIP_DEFLATED) as archive:
+                # Explicit SQLite read transaction keeps images and labels in one snapshot.
+                session.connection().exec_driver_sql("BEGIN")
+                images = session.scalars(select(StoredImage).order_by(StoredImage.id)).all()
+                for image_id, image in enumerate(images, 1):
+                    path = storage / image.tested_path
+                    if not path.is_file():
+                        raise HTTPException(409, f"Stored image file is missing: {image.id}")
+                    filename = f"images/{image.id}{path.suffix}"
+                    archive.write(path, filename)
+                    coco["images"].append({
+                        "id": image_id, "file_name": filename,
+                        "width": image.width, "height": image.height,
+                    })
+                    boxes = session.scalars(select(Annotation).where(
+                        Annotation.image_id == image.id
+                    ).order_by(Annotation.position))
+                    for box in boxes:
+                        coco["annotations"].append({
+                            "id": len(coco["annotations"]) + 1,
+                            "image_id": image_id, "category_id": box.class_id + 1,
+                            "bbox": [box.x, box.y, box.width, box.height],
+                            "area": box.width * box.height, "iscrowd": 0,
+                        })
+                archive.writestr("annotations.json", json.dumps(coco, allow_nan=False))
+        except Exception:
+            package.close()
+            raise
+        package.seek(0)
+
+        def chunks():
+            try:
+                while chunk := package.read(64 * 1024):
+                    yield chunk
+            finally:
+                package.close()
+
+        return StreamingResponse(chunks(), media_type="application/zip", headers={
+            "Content-Disposition": 'attachment; filename="pcbguard-coco.zip"'
+        })
 
     @api.post("/api/images", status_code=201)
     def upload_image(

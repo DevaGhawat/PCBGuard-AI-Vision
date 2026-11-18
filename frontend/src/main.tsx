@@ -123,6 +123,21 @@ function App() {
       setBusy(false);
     }
   }
+  async function downloadCoco() {
+    if (dirty && !window.confirm('You have unsaved changes. Download only the last saved annotations for all uploaded images?')) return;
+    setBusy(true); setError('');
+    try {
+      const response = await fetch('/api/export/coco');
+      if (!response.ok) throw new Error(`Export failed (${response.status}). Save or retry after checking the backend.`);
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url; link.download = 'pcbguard-coco.zip';
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatus('COCO ZIP downloaded');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Export failed'); }
+    finally { setBusy(false); }
+  }
   async function save() {
     if (!meta) return;
     const snapshot = history.present;
@@ -272,6 +287,8 @@ function App() {
           <button disabled={!meta || busy} onClick={() => meta && reopen(meta)}>
             Reload
           </button>
+          <button disabled={busy} onClick={downloadCoco}>Download COCO ZIP</button>
+          <p>Export all uploaded tested images and saved annotations.</p>
           <h2>Image pair</h2>
           <form onSubmit={upload}>
             <label>

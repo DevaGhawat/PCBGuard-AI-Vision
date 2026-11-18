@@ -1,8 +1,8 @@
-# PCBGuard — execution plan for Codex
+# PCBGuard â€” execution plan for Codex
 
 **Status:** Stage 0 verified on official DeepPCB. Stage 1 Milestone 1 implements and tests the upload API and restart persistence. See [Stage 0 validation](docs/STAGE_0_VALIDATION.md) for dataset commands and results.
 
-## Stage 0 — Git initialization, dataset acquisition, and validation
+## Stage 0 â€” Git initialization, dataset acquisition, and validation
 
 - [x] Read project instructions, blueprint, course requirements, and dataset scripts/tests.
 - [x] Initialize local Git and verify data, reports, and weights are ignored or excluded from staging.
@@ -10,26 +10,26 @@
 - [x] Preserve official test membership and verify the seed-42 850/150/500 YOLO conversion.
 - [x] Visually inspect 20 train/validation overlays and pass all three existing tests.
 
-## Stage 1 — Working web annotator
+## Stage 1 â€” Working web annotator
 - [x] FastAPI health, validated single/pair upload, SQLite image metadata, and stored image retrieval.
   Verification before GitHub publication passed all 16 pytest tests, including the three dataset tests. Starlette emitted one TestClient deprecation warning.
-- [x] Milestone 2A — React/TypeScript/Konva upload, reference panel, draw/select/move/resize/delete, six classes, undo/redo, zoom/pan, and original-pixel coordinates. Five unit tests, one real-browser workflow, and 16 Python tests passed. Persistence added in Milestone 2B.
-- [x] Milestone 2B � SQLite annotation table, atomic GET/PUT save/reload, uploaded-image reopening, and unsaved-change protection. Verified with 17 Python tests, five frontend unit tests, two browser tests and production build. Projects remain pending.
-- [ ] Export COCO JSON + actual images in ZIP; automated validation test.
+- [x] Milestone 2A â€” React/TypeScript/Konva upload, reference panel, draw/select/move/resize/delete, six classes, undo/redo, zoom/pan, and original-pixel coordinates. Five unit tests, one real-browser workflow, and 16 Python tests passed. Persistence added in Milestone 2B.
+- [x] Milestone 2B — SQLite annotation table, atomic GET/PUT save/reload, uploaded-image reopening, and unsaved-change protection. Verified with 17 Python tests, five frontend unit tests, two browser tests and production build. Projects remain pending.
+- [x] Milestone 3: persisted COCO JSON and tested-image ZIP export, unsaved-edit warning, COCO parser validation and browser download coverage.
 - [ ] One-command CPU Docker setup verified from a clean checkout.
 
 **Stage 1 acceptance:** Upload a tested+reference pair, manually label it, save, reload, and export a valid COCO dataset from UI.
 
-## Stage 2 — AI assist and QA
+## Stage 2 â€” AI assist and QA
 - [ ] Launch YOLO11n training smoke test; prepare checkpoint/fallback handling.
 - [ ] Fine-tune YOLO11n using only train/val; document hyperparameters and validation. Optional YOLO11s comparison only after MVP.
 - [ ] Live FastAPI `/predict` with correct six-class labels; UI accept/reject/correct buttons.
 - [ ] OpenCV paired diff candidates and QA matching against current annotations with both `possible_missing_defect` and `possible_boundary_error`.
 - [ ] Persist timing, edits, accept/reject and warning review actions.
 
-**Stage 2 acceptance:** Actual live inference → proposal correction → discrepancy flags → save/export works in the app, not a separate script.
+**Stage 2 acceptance:** Actual live inference â†’ proposal correction â†’ discrepancy flags â†’ save/export works in the app, not a separate script.
 
-## Stage 3 — Evidence and submission
+## Stage 3 â€” Evidence and submission
 - [ ] Model test metrics: mAP@50, mAP@50:95, per-class P/R, latency and visible failures.
 - [ ] Human effort: condition A manual, B YOLO, C YOLO+QA, equal reference access, balanced images and event logs.
 - [ ] QA: real missed-defect recovery + false-alert rate; synthetic missing/shifted box robustness as **separate** tests.
@@ -37,4 +37,4 @@
 - [ ] Reproducible evaluation scripts; model weights provenance; CPU Docker build.
 - [ ] Prepare report, demo video, GitHub source, standard exported annotated dataset with images.
 
-**Cut first if behind:** dashboard polish → YOLO11s comparison → augmentation ablation. Never cut upload/edit/save/export, live AI assistance, effort evaluation, or documented reproducibility.
+**Cut first if behind:** dashboard polish â†’ YOLO11s comparison â†’ augmentation ablation. Never cut upload/edit/save/export, live AI assistance, effort evaluation, or documented reproducibility.

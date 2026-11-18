@@ -1,8 +1,8 @@
 # PCBGuard
 
-Project repository — [PCBGuard-AI-Vision](https://github.com/DevaGhawat/PCBGuard-AI-Vision).
+Project repository â€” [PCBGuard-AI-Vision](https://github.com/DevaGhawat/PCBGuard-AI-Vision).
 
-**Status** · Stage 0 and Stage 1 Milestones 1, 2A and 2B are complete. FastAPI supports image upload and retrieval. The React/Konva editor supports manual annotations with explicit SQLite save and reload.
+**Status** Â· Stage 0 and Stage 1 Milestones 1, 2A, 2B and 3 are complete. FastAPI supports image upload and retrieval. The React/Konva editor supports manual annotations with explicit SQLite save and reload.
 
 ## Run the annotation editor
 
@@ -109,8 +109,18 @@ Tell Codex to read `docs/FIRST_CODEX_PROMPT.md` and execute only Task 1. Codex c
 
 ## Annotation persistence (Milestone 2B)
 
-`GET /api/images` lists uploaded images. `GET /api/images/{id}/annotations` returns an `annotations` array. `PUT` to the same URL atomically replaces the array, including an empty array to delete all boxes. Each box has a UUID `id`, integer `class_id` 0�5, and finite original-pixel `x`, `y`, `width`, `height`. Coordinates must stay inside the image, with width and height at least one pixel. Invalid requests return 422 without changing saved annotations.
+`GET /api/images` lists uploaded images. `GET /api/images/{id}/annotations` returns an `annotations` array. `PUT` to the same URL atomically replaces the array, including an empty array to delete all boxes. Each box has a UUID `id`, integer `class_id` 0–5, and finite original-pixel `x`, `y`, `width`, `height`. Coordinates must stay inside the image, with width and height at least one pixel. Invalid requests return 422 without changing saved annotations.
 
 The new SQLite `annotations` table uses `(image_id, id)` as its primary key, links `image_id` to `images.id`, and stores class, geometry and array order. Startup adds the table to existing databases. Existing uploads start with empty annotation sets. Save failures preserve local edits; successful saves preserve undo/redo. Reload resets editing history to the saved state.
 
-This single-user milestone uses last-successful-save semantics for concurrent clients. There is no conflict detection or autosave. Image listing is currently unpaginated. Next milestone is valid COCO export from persisted annotations.
+This single-user milestone uses last-successful-save semantics for concurrent clients. There is no conflict detection or autosave. Image listing is currently unpaginated. COCO export is available as described below.
+
+## COCO export (Milestone 3)
+
+Choose Download COCO ZIP to export all uploaded tested images and their saved annotations, or request `GET /api/export/coco`. Unsaved edits trigger confirmation and remain local. Save first to include those edits. The archive contains `annotations.json` and `images/<upload-uuid>.png` or `.jpg`, preserving the tested image bytes. Reference images and files outside application uploads are excluded.
+
+COCO category IDs map from the editor IDs by adding one: 0 Open → 1 open, 1 Short → 2 short, 2 Mousebite → 3 mousebite, 3 Spur → 4 spur, 4 Copper → 5 copper, 5 Pin-hole → 6 pin-hole. Boxes use original-image `[x, y, width, height]`; area is width × height and iscrowd is 0. Image and annotation IDs are positive integers unique within each export. UUID filenames stay stable across exports. Images with no saved boxes are included with no annotations.
+
+The database snapshot is exported as one package. A missing stored image returns HTTP 409. Server ZIP generation spills to a temporary file above 8 MiB; the browser buffers the complete download. Export currently includes every uploaded image with no project filtering. Treat unannotated images as potentially incomplete labels when using the output for training. DeepPCB-derived uploads retain their research-use restrictions.
+
+Validation covers multiple images, all six classes, empty annotations and empty datasets, exact image bytes, ZIP integrity, and loading the JSON with pycocotools.COCO. The live eight-box record survived an actual backend restart and refresh in a separate browser instance before implementation.
