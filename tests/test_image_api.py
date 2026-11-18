@@ -113,3 +113,24 @@ def test_failed_storage_rolls_back_pair(client, settings, monkeypatch):
             "reference": ("ref.png", image_bytes()),
         })
     assert not list(settings["upload_dir"].iterdir())
+
+
+def test_annotation_persistence_and_atomic_validation(settings):
+    box = {"id": str(uuid4()), "class_id": 0, "x": 1.5, "y": 2, "width": 5, "height": 6}
+    with TestClient(create_app(**settings)) as client:
+        image = client.post('/api/images', files={'image': ('pcb.png', image_bytes())}).json()
+        url = f"/api/images/{image['id']}/annotations"
+        assert client.get(url).json() == {'annotations': []}
+        assert client.put(url, json={'annotations': [box]}).status_code == 200
+        for patch in [{'class_id': 6}, {'class_id': -1}, {'x': -1}, {'width': 0}, {'height': -2}, {'x': 23}, {'y': 15}]:
+            assert client.put(url, json={'annotations': [box, {**box, 'id': str(uuid4()), **patch}]}).status_code == 422
+            assert client.get(url).json() == {'annotations': [box]}
+        assert client.put(url, json={'annotations': [box, box]}).status_code == 422
+    with TestClient(create_app(**settings)) as client:
+        assert client.get('/api/images').json()[0]['id'] == image['id']
+        assert client.get(url).json() == {'annotations': [box]}
+        assert client.put(url, json={'annotations': []}).status_code == 200
+        assert client.get(url).json() == {'annotations': []}
+        missing = f'/api/images/{uuid4()}/annotations'
+        assert client.get(missing).status_code == 404
+        assert client.put(missing, json={'annotations': []}).status_code == 404

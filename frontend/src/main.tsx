@@ -32,8 +32,11 @@ type Metadata = {
 };
 function App() {
   const [meta, setMeta] = useState<Metadata | null>(null);
+  const [images, setImages] = useState<Metadata[]>([]);
+  const [saved, setSaved] = useState("[]");
   const [bitmap, setBitmap] = useState<HTMLImageElement>();
   const [history, setHistory] = useState(emptyHistory);
+  const dirty = JSON.stringify(history.present) !== saved;
   const [selected, setSelected] = useState<string | null>(null);
   const [classId, setClassId] = useState(0);
   const [mode, setMode] = useState<"draw" | "select" | "pan">("draw");
@@ -79,6 +82,70 @@ function App() {
       image.onerror = null;
     };
   }, [meta]);
+  useEffect(() => {
+    fetch("/api/images")
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Could not list uploaded images");
+        setImages(await response.json());
+      })
+      .catch((e) => setError(e.message));
+  }, []);
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (dirty) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  async function reopen(image: Metadata) {
+    if (dirty && !window.confirm("Discard unsaved annotations and reload?"))
+      return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/images/${image.id}/annotations`);
+      if (!response.ok) throw new Error(`Reload failed (${response.status})`);
+      const data = await response.json();
+      setMeta(image);
+      setHistory({ ...emptyHistory(), present: data.annotations });
+      setSaved(JSON.stringify(data.annotations));
+      setSelected(null);
+      setDraft(null);
+      start.current = null;
+      fit(image);
+      setStatus("Annotations loaded");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Reload failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function save() {
+    if (!meta) return;
+    const snapshot = history.present;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/images/${meta.id}/annotations`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ annotations: snapshot }),
+      });
+      if (!response.ok)
+        throw new Error(
+          `Save failed (${response.status}). Your edits are still here.`,
+        );
+      setSaved(JSON.stringify(snapshot));
+      setStatus("Annotations saved");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Save failed");
+    } finally {
+      setBusy(false);
+    }
+  }
   function fit(m = meta) {
     if (m)
       setView({
@@ -93,7 +160,7 @@ function App() {
   async function upload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
-      history.present.length &&
+      dirty &&
       !window.confirm("Replace this image and discard its local annotations?")
     )
       return;
@@ -118,6 +185,8 @@ function App() {
       }
       const data: Metadata = await response.json();
       setMeta(data);
+      setSaved("[]");
+      setImages((items) => [data, ...items]);
       setHistory(emptyHistory());
       setSelected(null);
       setDraft(null);
@@ -147,9 +216,7 @@ function App() {
   function finish() {
     if (draft && meta && validBox(draft, meta)) {
       const box = { ...draft, id: crypto.randomUUID() };
-      setHistory((h) =>
-        commit(h, [...h.present, box], meta),
-      );
+      setHistory((h) => commit(h, [...h.present, box], meta));
       setSelected(box.id);
     }
     setDraft(null);
@@ -173,10 +240,38 @@ function App() {
           PCB<span>Guard</span>
         </div>
         <span>Manual annotation workspace</span>
-        <span className="local">Annotations · local session only</span>
+        <span className="local">
+          {dirty ? "Unsaved changes" : "No unsaved changes"}
+        </span>
       </header>
       <main>
-        <aside>
+        <aside style={busy ? { pointerEvents: "none" } : undefined}>
+          <label>
+            Previously uploaded images
+            <select
+              disabled={busy}
+              value={meta?.id ?? ""}
+              onChange={(e) => {
+                const image = images.find((item) => item.id === e.target.value);
+                if (image) void reopen(image);
+              }}
+            >
+              <option value="" disabled>
+                Choose an image
+              </option>
+              {images.map((image) => (
+                <option key={image.id} value={image.id}>
+                  {image.id.slice(0, 8)} � {image.width} � {image.height}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button disabled={!meta || busy || !dirty} onClick={save}>
+            Save
+          </button>
+          <button disabled={!meta || busy} onClick={() => meta && reopen(meta)}>
+            Reload
+          </button>
           <h2>Image pair</h2>
           <form onSubmit={upload}>
             <label>
@@ -283,7 +378,10 @@ function App() {
             </section>
           )}
         </aside>
-        <section className="workspace">
+        <section
+          className="workspace"
+          style={busy ? { pointerEvents: "none", opacity: 0.6 } : undefined}
+        >
           <div className="toolbar">
             <div>
               {(["draw", "select", "pan"] as const).map((tool) => (
@@ -472,8 +570,8 @@ function App() {
             </p>
           )}
           <p>
-            Boxes use original-image pixels. Annotations are lost when this page
-            is refreshed.
+            Boxes use original-image pixels. Use Save to persist edits. Reload
+            restores the last saved annotations.
           </p>
         </aside>
       </main>

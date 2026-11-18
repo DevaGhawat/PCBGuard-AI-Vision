@@ -2,7 +2,7 @@
 
 Project repository — [PCBGuard-AI-Vision](https://github.com/DevaGhawat/PCBGuard-AI-Vision).
 
-**Status** · Stage 0 and Stage 1 Milestones 1 and 2A are complete. FastAPI supports image upload and retrieval. The React/Konva editor supports manual annotations in browser memory. Annotation persistence is the next milestone.
+**Status** · Stage 0 and Stage 1 Milestones 1, 2A and 2B are complete. FastAPI supports image upload and retrieval. The React/Konva editor supports manual annotations with explicit SQLite save and reload.
 
 ## Run the annotation editor
 
@@ -17,7 +17,7 @@ Open http://127.0.0.1:5173. Vite proxies `/api` requests to port 8000. Use Node 
 
 Upload a tested JPEG/PNG and optional reference. Choose a class and drag in Draw mode. Select mode supports moving boxes and resizing with corner handles. The annotation list selects boxes for class changes or deletion. Undo/Redo cover annotation edits. Pan mode moves the view, and zoom and Fit affect only display transforms. Coordinates remain original-image pixels. Resizes outside the image are rejected and moves are bounded.
 
-Annotations exist only in the current page session. Refreshing the page loses them, and replacing an annotated image asks for confirmation. Uploaded image files remain on the backend.
+Use Save to persist all annotations for the current image. Reload restores the last saved version. The previously uploaded images selector reopens images after browser refresh or backend restart. Unsaved edits trigger discard confirmation on reload or image replacement and a browser warning on refresh/close.
 
 ```powershell
 npm test --prefix frontend
@@ -26,9 +26,9 @@ npx --prefix frontend playwright install chromium
 npm run test:e2e --prefix frontend
 ```
 
-The browser test starts both servers and uses synthetic images with a separate database and uploads under ignored `storage/browser-test*` paths. Stop existing servers on ports 8000 and 5173 before running it. Verification passed five coordinate/history tests, one real-browser upload/edit workflow, and all 16 Python tests (including three dataset tests).
+The browser test starts both servers and uses synthetic images with a separate database and uploads under ignored `storage/browser-test*` paths. Its servers use separate ports 18000 and 15173. Verification passed five coordinate/history tests, two real-browser workflows, and all 17 Python tests (including three dataset tests).
 
-Known tooling notices include a bundle above Vite's 500 kB warning threshold, the existing Starlette TestClient deprecation, and five npm high-severity development dependency advisories involving the glob-matching dependency chain. Public deployment and annotation persistence remain pending.
+Known tooling notices include a bundle above Vite's 500 kB warning threshold, the existing Starlette TestClient deprecation, and five npm high-severity development dependency advisories involving the glob-matching dependency chain. Public deployment remains pending.
 
 ## Run the upload API
 
@@ -106,3 +106,11 @@ codex
 ```
 
 Tell Codex to read `docs/FIRST_CODEX_PROMPT.md` and execute only Task 1. Codex can also use this folder through the desktop app or GitHub-connected Codex Cloud environment.
+
+## Annotation persistence (Milestone 2B)
+
+`GET /api/images` lists uploaded images. `GET /api/images/{id}/annotations` returns an `annotations` array. `PUT` to the same URL atomically replaces the array, including an empty array to delete all boxes. Each box has a UUID `id`, integer `class_id` 0�5, and finite original-pixel `x`, `y`, `width`, `height`. Coordinates must stay inside the image, with width and height at least one pixel. Invalid requests return 422 without changing saved annotations.
+
+The new SQLite `annotations` table uses `(image_id, id)` as its primary key, links `image_id` to `images.id`, and stores class, geometry and array order. Startup adds the table to existing databases. Existing uploads start with empty annotation sets. Save failures preserve local edits; successful saves preserve undo/redo. Reload resets editing history to the saved state.
+
+This single-user milestone uses last-successful-save semantics for concurrent clients. There is no conflict detection or autosave. Image listing is currently unpaginated. Next milestone is valid COCO export from persisted annotations.

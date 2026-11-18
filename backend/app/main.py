@@ -10,8 +10,8 @@ import shutil
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from PIL import Image
-from pydantic import BaseModel
-from sqlalchemy import create_engine, make_url
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import ForeignKey, create_engine, delete, make_url, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 FORMATS = {"JPEG": (".jpg", "image/jpeg"), "PNG": (".png", "image/png")}
@@ -32,6 +32,32 @@ class StoredImage(Base):
     width: Mapped[int]
     height: Mapped[int]
     created_at: Mapped[str]
+
+
+class Annotation(Base):
+    __tablename__ = "annotations"
+    image_id: Mapped[str] = mapped_column(ForeignKey("images.id"), primary_key=True)
+    id: Mapped[str] = mapped_column(primary_key=True)
+    position: Mapped[int]
+    class_id: Mapped[int]
+    x: Mapped[float]
+    y: Mapped[float]
+    width: Mapped[float]
+    height: Mapped[float]
+
+
+class AnnotationBox(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+    id: UUID
+    class_id: int = Field(strict=True, ge=0, le=5)
+    x: float = Field(ge=0, allow_inf_nan=False)
+    y: float = Field(ge=0, allow_inf_nan=False)
+    width: float = Field(ge=1, allow_inf_nan=False)
+    height: float = Field(ge=1, allow_inf_nan=False)
+
+
+class AnnotationSet(BaseModel):
+    annotations: list[AnnotationBox]
 
 
 class ImageMetadata(BaseModel):
@@ -149,6 +175,39 @@ def create_app(
         if row is None:
             raise HTTPException(404, "Image not found")
         return row
+
+    @api.get("/api/images")
+    def list_images() -> list[ImageMetadata]:
+        with Session(engine) as session:
+            return [metadata(row) for row in session.scalars(
+                select(StoredImage).order_by(StoredImage.created_at.desc())
+            )]
+
+    @api.get("/api/images/{image_id}/annotations")
+    def read_annotations(image_id: UUID) -> AnnotationSet:
+        get_image(image_id)
+        with Session(engine) as session:
+            rows = session.scalars(select(Annotation).where(
+                Annotation.image_id == str(image_id)
+            ).order_by(Annotation.position))
+            return AnnotationSet(annotations=[AnnotationBox.model_validate(row) for row in rows])
+
+    @api.put("/api/images/{image_id}/annotations")
+    def save_annotations(image_id: UUID, payload: AnnotationSet) -> AnnotationSet:
+        image = get_image(image_id)
+        if len({box.id for box in payload.annotations}) != len(payload.annotations):
+            raise HTTPException(422, "Annotation IDs must be unique within an image")
+        for box in payload.annotations:
+            if box.x + box.width > image.width or box.y + box.height > image.height:
+                raise HTTPException(422, "Annotations must stay inside image boundaries")
+        with Session(engine) as session, session.begin():
+            session.execute(delete(Annotation).where(Annotation.image_id == str(image_id)))
+            for position, box in enumerate(payload.annotations):
+                session.add(Annotation(
+                    image_id=str(image_id), position=position,
+                    **box.model_dump(mode="json"),
+                ))
+        return payload
 
     @api.get("/api/images/{image_id}")
     def read_metadata(image_id: UUID) -> ImageMetadata:

@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 test("upload pair, draw, zoom, move, resize, classify, undo and delete", async ({
   page,
 }) => {
-  await page.goto("http://127.0.0.1:5173");
+  await page.goto("http://127.0.0.1:15173");
   const png = await page.evaluate(() => {
     const c = document.createElement("canvas");
     c.width = 640;
@@ -31,28 +31,42 @@ test("upload pair, draw, zoom, move, resize, classify, undo and delete", async (
   await expect(page.locator(".annotation")).toHaveCount(1);
   const coordinates = await page.locator(".coordinates").innerText();
   await page.getByRole("button", { name: "+", exact: true }).click();
-  await expect(page.locator(".coordinates")).toHaveText(coordinates, { useInnerText: true });
+  await expect(page.locator(".coordinates")).toHaveText(coordinates, {
+    useInnerText: true,
+  });
   await page.setViewportSize({ width: 1500, height: 1000 });
-  await expect(page.locator(".coordinates")).toHaveText(coordinates, { useInnerText: true });
+  await expect(page.locator(".coordinates")).toHaveText(coordinates, {
+    useInnerText: true,
+  });
   await page.getByRole("button", { name: "Fit", exact: true }).click();
   await page.getByRole("button", { name: "select", exact: true }).click();
   const fitted = (await canvas.boundingBox())!;
   const scale = Math.min((fitted.width - 40) / 640, (fitted.height - 40) / 640);
   const values = coordinates.match(/[\d.]+/g)!.map(Number);
   const [x, y, width, height] = values;
-  const center = { x: fitted.x + 20 + (x + width / 2) * scale, y: fitted.y + 20 + (y + height / 2) * scale };
+  const center = {
+    x: fitted.x + 20 + (x + width / 2) * scale,
+    y: fitted.y + 20 + (y + height / 2) * scale,
+  };
   await page.mouse.move(center.x, center.y);
   await page.mouse.down();
   await page.mouse.move(center.x + 20, center.y + 20, { steps: 5 });
   await page.mouse.up();
-  await expect(page.locator('.coordinates')).not.toHaveText(coordinates, { useInnerText: true });
-  const moved = await page.locator('.coordinates').innerText();
-  const corner = { x: fitted.x + 20 + (x + width) * scale + 20, y: fitted.y + 20 + (y + height) * scale + 20 };
+  await expect(page.locator(".coordinates")).not.toHaveText(coordinates, {
+    useInnerText: true,
+  });
+  const moved = await page.locator(".coordinates").innerText();
+  const corner = {
+    x: fitted.x + 20 + (x + width) * scale + 20,
+    y: fitted.y + 20 + (y + height) * scale + 20,
+  };
   await page.mouse.move(corner.x, corner.y);
   await page.mouse.down();
   await page.mouse.move(corner.x + 20, corner.y + 15, { steps: 5 });
   await page.mouse.up();
-  await expect(page.locator('.coordinates')).not.toHaveText(moved, { useInnerText: true });
+  await expect(page.locator(".coordinates")).not.toHaveText(moved, {
+    useInnerText: true,
+  });
   await page.getByLabel("Selected box class").selectOption("3");
   await expect(page.locator(".annotation")).toContainText("Spur");
   await page.getByRole("button", { name: "Delete selected" }).click();
@@ -63,3 +77,46 @@ test("upload pair, draw, zoom, move, resize, classify, undo and delete", async (
   await expect(page.locator(".annotation")).toHaveCount(0);
 });
 
+test("saved boxes survive refresh and reload protects unsaved changes", async ({
+  page,
+}) => {
+  await page.goto("http://127.0.0.1:15173");
+  const image = await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 640;
+    canvas.height = 640;
+    const blob = await new Promise<Blob>((resolve) =>
+      canvas.toBlob((b) => resolve(b!)),
+    );
+    const form = new FormData();
+    form.append("image", blob, "persistence.png");
+    return (await fetch("/api/images", { method: "POST", body: form })).json();
+  });
+  await page.reload();
+  await page.getByLabel("Previously uploaded images").selectOption(image.id);
+  await expect(page.getByRole("status")).toContainText("Ready to annotate");
+  const bounds = (await page.locator(".canvas").boundingBox())!;
+  await page.mouse.move(bounds.x + 100, bounds.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 180, bounds.y + 160);
+  await page.mouse.up();
+  await expect(page.locator(".local")).toHaveText("Unsaved changes");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".local")).toHaveText("No unsaved changes");
+  const saved = await page.request.get(
+    `http://127.0.0.1:15173/api/images/${image.id}/annotations`,
+  );
+  expect((await saved.json()).annotations).toHaveLength(1);
+  await page.reload();
+  await page.getByLabel("Previously uploaded images").selectOption(image.id);
+  await expect(page.locator(".annotation")).toHaveCount(1);
+  await page.locator(".annotation").click();
+  await page.getByRole("button", { name: "Delete selected" }).click();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("button", { name: "Reload", exact: true }).click();
+  await expect(page.locator(".annotation")).toHaveCount(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Reload", exact: true }).click();
+  await expect(page.locator(".annotation")).toHaveCount(1);
+  await expect(page.locator(".local")).toHaveText("No unsaved changes");
+});
