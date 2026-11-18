@@ -1,6 +1,6 @@
 # PCBGuard — execution plan for Codex
 
-**Status:** Stage 0 verified on the official DeepPCB dataset. Application implementation and model training are pending. See [Stage 0 validation](docs/STAGE_0_VALIDATION.md) for commands and results.
+**Status:** Stage 0 verified on official DeepPCB. Stage 1 Milestone 1 implements and tests the upload API and restart persistence. See [Stage 0 validation](docs/STAGE_0_VALIDATION.md) for dataset commands and results.
 
 ## Stage 0 — Git initialization, dataset acquisition, and validation
 
@@ -11,7 +11,8 @@
 - [x] Visually inspect 20 train/validation overlays and pass all three existing tests.
 
 ## Stage 1 — Working web annotator
-- [ ] FastAPI app + health endpoint; upload and image pair storage.
+- [x] FastAPI health, validated single/pair upload, SQLite image metadata, and stored image retrieval.
+  Verification before GitHub publication passed all 16 pytest tests, including the three dataset tests. Starlette emitted one TestClient deprecation warning.
 - [ ] React + Konva: draw/resize/delete defect boxes, assign class, inspect reference image.
 - [ ] SQLite annotations/projects/images and save/reload endpoints.
 - [ ] Export COCO JSON + actual images in ZIP; automated validation test.

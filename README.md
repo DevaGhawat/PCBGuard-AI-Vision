@@ -1,6 +1,51 @@
-# PCBGuard — Codex-ready starter repository
+# PCBGuard
 
-**Status:** Starter only, NOT a finished annotation platform. Only original DeepPCB audit/preparation scripts and three synthetic tests are present. No dataset has been downloaded by this starter, no detector has been trained, and the final app/Docker configuration must still be implemented.
+Project repository — [PCBGuard-AI-Vision](https://github.com/DevaGhawat/PCBGuard-AI-Vision).
+
+**Status** · Stage 0 dataset preparation and Stage 1 Milestone 1 are complete. The FastAPI backend supports image upload, retrieval, and persistent metadata. The annotation UI, detector, QA, and Docker deployment are planned.
+
+## Run the upload API
+
+From the repository root:
+
+```powershell
+python -m pip install -r requirements.txt
+python -m uvicorn backend.app.main:app
+```
+
+Open the interactive API docs at [localhost:8000/docs](http://127.0.0.1:8000/docs) or send a multipart upload with your own local images:
+
+```powershell
+curl.exe -F "image=@tested.jpg" -F "reference=@reference.png" http://127.0.0.1:8000/api/images
+```
+
+| Method | Endpoint | Result |
+|---|---|---|
+| GET | `/api/health` | Service status |
+| POST | `/api/images` | `201` with ID, dimensions, creation timestamp, and image URLs |
+| GET | `/api/images/{image_id}` | Stored metadata and image URLs |
+| GET | `/api/images/{image_id}/tested` | Stored PCB image bytes |
+| GET | `/api/images/{image_id}/reference` | Stored reference bytes, or `404` if absent |
+
+The required `image` and optional `reference` fields accept single-frame JPEG and PNG based on decoded content. Paired images must have the same pixel dimensions. Missing fields and dimension mismatches return `422`, invalid or unsupported files return `415`, and oversized files return `413`. A well-formed unknown image ID returns `404`.
+
+Set these environment variables before starting Uvicorn. The defaults keep all data under the Git-ignored `storage/` directory.
+
+| Variable | Default |
+|---|---|
+| `DATABASE_URL` | `sqlite:///./storage/pcbguard.db` |
+| `UPLOAD_DIR` | `storage/uploads` |
+| `MAX_UPLOAD_MB` | `25` MiB per file |
+
+SQLite stores one `images` row per upload with a UUID primary key, relative tested and optional reference paths, integer width and height, and an ISO 8601 UTC creation timestamp. Restart with the same database and upload directory to retrieve existing uploads. A separate 16-million-pixel cap limits image decoding. The per-file byte limit is checked after multipart parsing; this local API has no whole-request limit or authentication.
+
+## Run tests
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+python -m unittest discover -s tests -v
+```
 
 ## Start here
 
@@ -16,8 +61,8 @@ python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 
 # separately obtain source from https://github.com/tangsanli5201/DeepPCB
-python scripts/audit_dataset.py --root DeepPCB --output reports/data_audit
-python scripts/prepare_deeppcb.py --root DeepPCB --output data/processed/deeppcb --seed 42 --validation 150
+python scripts/audit_dataset.py --root data/raw/DeepPCB --output reports/data_audit
+python scripts/prepare_deeppcb.py --root data/raw/DeepPCB --output data/processed/deeppcb --seed 42 --validation 150
 ```
 
 The source license restricts DeepPCB images to research use. Keep images out of a public repository and verify what sharing is allowed for the required export. Never upload secrets or unrestricted real study logs.

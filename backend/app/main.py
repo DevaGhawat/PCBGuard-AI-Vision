@@ -1,0 +1,169 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+import os
+import shutil
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from PIL import Image
+from pydantic import BaseModel
+from sqlalchemy import create_engine, make_url
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+
+FORMATS = {"JPEG": (".jpg", "image/jpeg"), "PNG": (".png", "image/png")}
+MEDIA_TYPES = dict(FORMATS.values())
+MAX_IMAGE_PIXELS = 16_000_000
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class StoredImage(Base):
+    __tablename__ = "images"
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    tested_path: Mapped[str]
+    reference_path: Mapped[str | None]
+    width: Mapped[int]
+    height: Mapped[int]
+    created_at: Mapped[str]
+
+
+class ImageMetadata(BaseModel):
+    id: UUID
+    width: int
+    height: int
+    created_at: datetime
+    image_url: str
+    reference_url: str | None
+
+
+def validate_image(upload: UploadFile, field: str, limit: int) -> tuple[str, tuple[int, int]]:
+    if upload.size is None or upload.size > limit:
+        raise HTTPException(413, f"{field} exceeds the {limit}-byte upload limit")
+    try:
+        with Image.open(upload.file) as image:
+            if image.format not in FORMATS or getattr(image, "n_frames", 1) != 1:
+                raise HTTPException(415, f"{field} must be a single-frame JPEG or PNG")
+            suffix, _ = FORMATS[image.format]
+            size = image.size
+            if size[0] * size[1] > MAX_IMAGE_PIXELS:
+                raise HTTPException(413, f"{field} exceeds the {MAX_IMAGE_PIXELS}-pixel limit")
+            image.verify()
+        upload.file.seek(0)
+        with Image.open(upload.file) as image:
+            image.load()
+    except Image.DecompressionBombError as exc:
+        raise HTTPException(413, f"{field} exceeds the image pixel limit") from exc
+    except (OSError, ValueError, SyntaxError) as exc:
+        raise HTTPException(415, f"{field} is not a valid JPEG or PNG") from exc
+    upload.file.seek(0)
+    return suffix, size
+
+
+def metadata(row: StoredImage) -> ImageMetadata:
+    url = f"/api/images/{row.id}"
+    return ImageMetadata(
+        id=row.id, width=row.width, height=row.height, created_at=row.created_at,
+        image_url=f"{url}/tested",
+        reference_url=f"{url}/reference" if row.reference_path else None,
+    )
+
+
+def create_app(
+    *, database_url: str | None = None, upload_dir: Path | None = None,
+    max_upload_bytes: int | None = None,
+) -> FastAPI:
+    url = make_url(database_url or os.getenv("DATABASE_URL", "sqlite:///./storage/pcbguard.db"))
+    if url.get_backend_name() != "sqlite" or url.database in (None, "", ":memory:"):
+        raise ValueError("DATABASE_URL must point to a SQLite file")
+    storage = (upload_dir or Path(os.getenv("UPLOAD_DIR", "storage/uploads"))).resolve()
+    limit = (max_upload_bytes if max_upload_bytes is not None
+             else int(os.getenv("MAX_UPLOAD_MB", "25")) * 1024 * 1024)
+    if limit <= 0:
+        raise ValueError("Upload size limit must be positive")
+    engine = create_engine(url)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        try:
+            storage.mkdir(parents=True, exist_ok=True)
+            Path(url.database).parent.mkdir(parents=True, exist_ok=True)
+            Base.metadata.create_all(engine)
+            yield
+        finally:
+            engine.dispose()
+
+    api = FastAPI(title="PCBGuard", lifespan=lifespan)
+
+    @api.get("/api/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @api.post("/api/images", status_code=201)
+    def upload_image(
+        image: Annotated[UploadFile, File()],
+        reference: Annotated[UploadFile | None, File()] = None,
+    ) -> ImageMetadata:
+        tested_suffix, size = validate_image(image, "image", limit)
+        image_id = str(uuid4())
+        tested_path = f"{image_id}/tested{tested_suffix}"
+        files = [(tested_path, image)]
+        reference_path = None
+        if reference is not None:
+            suffix, reference_size = validate_image(reference, "reference", limit)
+            if reference_size != size:
+                raise HTTPException(422, "reference dimensions must match image dimensions")
+            reference_path = f"{image_id}/reference{suffix}"
+            files.append((reference_path, reference))
+
+        row = StoredImage(
+            id=image_id, tested_path=tested_path, reference_path=reference_path,
+            width=size[0], height=size[1], created_at=datetime.now(timezone.utc).isoformat(),
+        )
+        result = metadata(row)
+        directory = storage / image_id
+        directory.mkdir()
+        try:
+            for relative, upload in files:
+                with (storage / relative).open("xb") as destination:
+                    shutil.copyfileobj(upload.file, destination)
+            with Session(engine) as session:
+                session.add(row)
+                session.commit()
+        except Exception:
+            for relative, _ in files:
+                (storage / relative).unlink(missing_ok=True)
+            directory.rmdir()
+            raise
+        return result
+
+    def get_image(image_id: UUID) -> StoredImage:
+        with Session(engine) as session:
+            row = session.get(StoredImage, str(image_id))
+        if row is None:
+            raise HTTPException(404, "Image not found")
+        return row
+
+    @api.get("/api/images/{image_id}")
+    def read_metadata(image_id: UUID) -> ImageMetadata:
+        return metadata(get_image(image_id))
+
+    @api.get("/api/images/{image_id}/{role}", response_class=FileResponse)
+    def read_image(image_id: UUID, role: Literal["tested", "reference"]) -> FileResponse:
+        row = get_image(image_id)
+        relative = row.tested_path if role == "tested" else row.reference_path
+        if relative is None or not (storage / relative).is_file():
+            raise HTTPException(404, f"Stored {role} image not found")
+        return FileResponse(storage / relative, media_type=MEDIA_TYPES[Path(relative).suffix],
+                            headers={"X-Content-Type-Options": "nosniff"})
+
+    return api
+
+
+app = create_app()

@@ -21,6 +21,7 @@ Before changing architecture, read `docs/PCBGuard_Complete_Implementation_Bluepr
 - Default dataset and model assets are NOT to be committed publicly without checking dataset research-use terms and Ultralytics licensing. Keep large/private raw datasets, `.env`, session logs and experiment artifacts ignored. Do not rely on private SRH DataLab GPU for default runtime.
 
 ## Working style
+- Use `https://github.com/DevaGhawat/PCBGuard-AI-Vision.git` as the single project repository. After each completed, tested milestone, update TASKS.md and relevant README instructions, commit descriptively, and push to main. At the end of each development day, verify completed work is committed and pushed. Inspect ignore rules and staged files before committing. Never force-push or overwrite remote changes without explicit permission.
 - First inspect existing files and run `python -m unittest discover -s tests -v`. Use short iterative tasks; make a complete, tested vertical slice before adding features.
 - Each task: state files changed, commands run, actual results/errors, and the next single highest-priority action. Do not call a partial mock an implemented endpoint.
 - Prefer type hints, Pydantic validation, deterministic splits, focused unit tests, and input validation. Fix bugs rather than suppress tests.
