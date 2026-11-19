@@ -1,6 +1,6 @@
 # PCBGuard â€” execution plan for Codex
 
-**Status:** Stage 0 verified on official DeepPCB. Stage 1 Milestone 1 implements and tests the upload API and restart persistence. See [Stage 0 validation](docs/STAGE_0_VALIDATION.md) for dataset commands and results.
+**Status:** Stage 0 verified on official DeepPCB. Stage 1 is verified through Milestone 3. See [Stage 0 validation](docs/STAGE_0_VALIDATION.md) for dataset commands and results.
 
 ## Stage 0 â€” Git initialization, dataset acquisition, and validation
 
@@ -15,7 +15,7 @@
   Verification before GitHub publication passed all 16 pytest tests, including the three dataset tests. Starlette emitted one TestClient deprecation warning.
 - [x] Milestone 2A â€” React/TypeScript/Konva upload, reference panel, draw/select/move/resize/delete, six classes, undo/redo, zoom/pan, and original-pixel coordinates. Five unit tests, one real-browser workflow, and 16 Python tests passed. Persistence added in Milestone 2B.
 - [x] Milestone 2B — SQLite annotation table, atomic GET/PUT save/reload, uploaded-image reopening, and unsaved-change protection. Verified with 17 Python tests, five frontend unit tests, two browser tests and production build. Projects remain pending.
-- [x] Milestone 3: persisted COCO JSON and tested-image ZIP export, unsaved-edit warning, COCO parser validation and browser download coverage.
+- [x] Milestone 3 — COCO ZIP export with saved boxes, tested-image bytes, and an unsaved-edit warning. Verified with 19 Python tests, five frontend unit tests, TypeScript, the production build, and three Chromium workflows. The pycocotools check reopened SQLite before export and verified three uploaded images, six categories and boxes, and one zero-annotation image.
 - [ ] One-command CPU Docker setup verified from a clean checkout.
 
 **Stage 1 acceptance:** Upload a tested+reference pair, manually label it, save, reload, and export a valid COCO dataset from UI.

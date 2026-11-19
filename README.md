@@ -26,7 +26,7 @@ npx --prefix frontend playwright install chromium
 npm run test:e2e --prefix frontend
 ```
 
-The browser test starts both servers and uses synthetic images with a separate database and uploads under ignored `storage/browser-test*` paths. Its servers use separate ports 18000 and 15173. Verification passed five coordinate/history tests, two real-browser workflows, and all 17 Python tests (including three dataset tests).
+Playwright starts both servers on ports 18000 and 15173 and uses synthetic images with a dedicated database and uploads under Git-ignored `storage/browser-test*` paths. Milestone 3 verification passed five frontend unit tests, the TypeScript check, the production build, three Chromium workflows, and all 19 Python tests, including the three dataset tests.
 
 Known tooling notices include a bundle above Vite's 500 kB warning threshold, the existing Starlette TestClient deprecation, and five npm high-severity development dependency advisories involving the glob-matching dependency chain. Public deployment remains pending.
 
@@ -123,4 +123,4 @@ COCO category IDs map from the editor IDs by adding one: 0 Open → 1 open, 1 Sh
 
 The database snapshot is exported as one package. A missing stored image returns HTTP 409. Server ZIP generation spills to a temporary file above 8 MiB; the browser buffers the complete download. Export currently includes every uploaded image with no project filtering. Treat unannotated images as potentially incomplete labels when using the output for training. DeepPCB-derived uploads retain their research-use restrictions.
 
-Validation covers multiple images, all six classes, empty annotations and empty datasets, exact image bytes, ZIP integrity, and loading the JSON with pycocotools.COCO. The live eight-box record survived an actual backend restart and refresh in a separate browser instance before implementation.
+Run `python -m pytest -q tests/test_image_api.py -k coco` after installing the development requirements to verify the export. The parser test uploads three same-name PNG and JPEG fixtures through the API, saves six boxes across two images, then reopens the database in a new application instance before exporting. It checks ZIP integrity, UUID filenames, exact tested-image bytes, dimensions, class mapping and box coordinates. The third image has zero annotations. A separate test covers an empty dataset.

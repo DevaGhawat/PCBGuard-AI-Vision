@@ -136,40 +136,58 @@ def test_annotation_persistence_and_atomic_validation(settings):
         assert client.put(missing, json={'annotations': []}).status_code == 404
 
 
-def test_coco_export_validates_with_parser(client, tmp_path):
+def test_coco_export_validates_with_parser(settings, tmp_path):
     import json
     from zipfile import ZipFile
     from pycocotools.coco import COCO
 
-    images = []
-    for _ in range(3):
-        images.append(client.post('/api/images', files={'image': ('same.png', image_bytes())}).json())
-    for index, image in enumerate(images[:2]):
-        boxes = [{'id': str(uuid4()), 'class_id': c, 'x': 1.5, 'y': 2.5, 'width': 5, 'height': 6}
-                 for c in range(index * 3, index * 3 + 3)]
-        assert client.put(f"/api/images/{image['id']}/annotations", json={'annotations': boxes}).status_code == 200
-    response = client.get('/api/export/coco')
+    expected = {}
+    with TestClient(create_app(**settings)) as client:
+        for index, suffix in enumerate(('png', 'jpg', 'png')):
+            size = (24 + index, 16)
+            tested = image_bytes('JPEG' if suffix == 'jpg' else 'PNG', size)
+            upload = client.post('/api/images', files={
+                'image': ('same.png', tested),
+                'reference': ('reference.png', image_bytes(size=size)),
+            })
+            assert upload.status_code == 201
+            image_id = upload.json()['id']
+            classes = list(range(index * 3, min(index * 3 + 3, 6)))
+            boxes = [{'id': str(uuid4()), 'class_id': c, 'x': c + 0.5, 'y': 2.5, 'width': 5, 'height': 6}
+                     for c in classes]
+            if boxes:
+                assert client.put(f'/api/images/{image_id}/annotations', json={'annotations': boxes}).status_code == 200
+            expected[f'images/{image_id}.{suffix}'] = (tested, size, classes)
+    with TestClient(create_app(**settings)) as client:
+        response = client.get('/api/export/coco')
     assert response.status_code == 200
     assert response.headers['content-type'] == 'application/zip'
     with ZipFile(BytesIO(response.content)) as archive:
         assert archive.testzip() is None
         data = json.loads(archive.read('annotations.json'))
         assert len(archive.namelist()) == 4
-        assert len(set(archive.namelist())) == 4
+        assert set(archive.namelist()) == {'annotations.json', *expected}
         for item in data['images']:
-            assert item['width'] == 24 and item['height'] == 16
-            assert archive.read(item['file_name']) == image_bytes()
+            tested, size, _ = expected[item['file_name']]
+            assert (item['width'], item['height']) == size
+            assert archive.read(item['file_name']) == tested
         assert len(data['images']) == 3 and len(data['annotations']) == 6
         assert {a['category_id'] for a in data['annotations']} == set(range(1, 7))
         assert len({a['id'] for a in data['annotations']}) == 6
         for annotation in data['annotations']:
-            assert annotation['bbox'] == [1.5, 2.5, 5, 6]
+            assert annotation['bbox'] == [annotation['category_id'] - 0.5, 2.5, 5, 6]
             assert annotation['area'] == 30 and annotation['iscrowd'] == 0
         target = tmp_path / 'annotations.json'
         target.write_bytes(archive.read('annotations.json'))
         coco = COCO(str(target))
         assert len(coco.getImgIds()) == 3 and len(coco.getAnnIds()) == 6
-        assert len(coco.getCatIds()) == 6
+        assert [category['name'] for category in coco.loadCats(list(range(1, 7)))] == [
+            'open', 'short', 'mousebite', 'spur', 'copper', 'pin-hole',
+        ]
+        for item in coco.loadImgs(coco.getImgIds()):
+            _, _, classes = expected[item['file_name']]
+            annotations = coco.loadAnns(coco.getAnnIds(imgIds=[item['id']]))
+            assert sorted(box['category_id'] for box in annotations) == [c + 1 for c in classes]
 
 
 def test_empty_coco_export(client):
