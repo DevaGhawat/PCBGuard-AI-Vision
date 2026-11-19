@@ -115,6 +115,10 @@ python scripts/prepare_deeppcb.py --root data/raw/DeepPCB --output data/processe
 
 The source license restricts DeepPCB images to research use. Keep images out of a public repository and verify what sharing is allowed for the required export. Never upload secrets or unrestricted real study logs.
 
+## Train YOLO11n
+
+Run `python -m pip install -r requirements-training.txt` and `python scripts/train_yolo11n.py check` from the repository root. The [Stage 2 training guide](docs/STAGE_2_TRAINING.md) covers pretrained weights, CPU and CUDA smoke commands, full training, validation artifacts, and SRH DataLab transfer.
+
 ## Planned stack
 
 React + TypeScript + Konva / FastAPI + SQLite / YOLO11n fine-tuned for six DeepPCB categories / OpenCV reference differencing / COCO ZIP export / reproducible evaluation / CPU-default Docker Compose.

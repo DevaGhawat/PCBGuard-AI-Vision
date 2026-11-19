@@ -21,7 +21,9 @@
 **Stage 1 acceptance:** Upload a tested+reference pair, manually label it, save, reload, and export a valid COCO dataset from UI.
 
 ## Stage 2 â€” AI assist and QA
-- [ ] Launch YOLO11n training smoke test; prepare checkpoint/fallback handling.
+- [x] Prepare the YOLO11n train/validation pipeline and document CPU and CUDA commands, checkpoint provenance and DataLab transfer. See [Stage 2 training](docs/STAGE_2_TRAINING.md).
+- [x] Verify CPU smoke training on official DeepPCB train/validation and check both checkpoints, metrics and prediction files.
+- [ ] Run the YOLO11n training smoke test on SRH DataLab CUDA.
 - [ ] Fine-tune YOLO11n using only train/val; document hyperparameters and validation. Optional YOLO11s comparison only after MVP.
 - [ ] Live FastAPI `/predict` with correct six-class labels; UI accept/reject/correct buttons.
 - [ ] OpenCV paired diff candidates and QA matching against current annotations with both `possible_missing_defect` and `possible_boundary_error`.
