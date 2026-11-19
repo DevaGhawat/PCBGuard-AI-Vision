@@ -2,9 +2,31 @@
 
 Project repository â€” [PCBGuard-AI-Vision](https://github.com/DevaGhawat/PCBGuard-AI-Vision).
 
-**Status** Â· Stage 0 and Stage 1 Milestones 1, 2A, 2B and 3 are complete. FastAPI supports image upload and retrieval. The React/Konva editor supports manual annotations with explicit SQLite save and reload.
+**Status** · Stage 1 is complete through the CPU Docker deployment. The React/Konva editor supports image pair upload, manual annotation, SQLite save and reload, and COCO ZIP export.
 
-## Run the annotation editor
+## Run with Docker Compose
+
+From a clean checkout with Docker running in Linux container mode:
+
+```sh
+docker compose up --build
+```
+
+Open the editor at [127.0.0.1:8080](http://127.0.0.1:8080) and check [API health](http://127.0.0.1:8080/api/health). Set `PCBGUARD_PORT` if port 8080 is taken. Nginx serves the production React build and proxies `/api/…` to FastAPI over the Compose network. The only published port binds to localhost because the app has no authentication.
+
+The Compose project’s `pcbguard-data` named volume stores SQLite and both uploaded images under `/data`. Use `docker compose stop` and `docker compose start` to pause and resume. `docker compose down` also preserves data. Avoid `docker compose down -v` for any project whose data you want to keep. The existing development database and uploads in `storage/` are separate. Each upload accepts up to two 25 MiB files, with a 51 MiB total request limit at Nginx.
+
+The current manual editor starts with an empty volume and needs no DeepPCB files or model weights. The first build needs access to the image registry, PyPI, and npm. When inference is implemented, supply the compliant six-class fine-tuned checkpoint separately, mount it read-only on the backend as `./model_weights/best.pt:/models/best.pt:ro`, and set the planned `MODEL_PATH` to `/models/best.pt`.
+
+To run the Chromium workflows against Compose, point Playwright at an isolated test deployment. These tests write synthetic uploads and annotations to the target application.
+
+```powershell
+$env:PLAYWRIGHT_BASE_URL = 'http://127.0.0.1:8080'
+npm run test:e2e --prefix frontend
+Remove-Item Env:PLAYWRIGHT_BASE_URL
+```
+
+## Run the annotation editor locally
 
 Start the API as described below. In a second terminal from the project root, run:
 
@@ -26,7 +48,7 @@ npx --prefix frontend playwright install chromium
 npm run test:e2e --prefix frontend
 ```
 
-Playwright starts both servers on ports 18000 and 15173 and uses synthetic images with a dedicated database and uploads under Git-ignored `storage/browser-test*` paths. Milestone 3 verification passed five frontend unit tests, the TypeScript check, the production build, three Chromium workflows, and all 19 Python tests, including the three dataset tests.
+By default, Playwright starts both servers on ports 18000 and 15173 and uses synthetic images with a dedicated database and uploads under Git-ignored `storage/browser-test*` paths. Milestone 4 verification passed five frontend unit tests, the TypeScript check, the production build, three Chromium workflows in both local and Compose modes, and all 19 Python tests, including the three dataset tests.
 
 Known tooling notices include a bundle above Vite's 500 kB warning threshold, the existing Starlette TestClient deprecation, and five npm high-severity development dependency advisories involving the glob-matching dependency chain. Public deployment remains pending.
 

@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 test("upload pair, draw, zoom, move, resize, classify, undo and delete", async ({
   page,
 }) => {
-  await page.goto("http://127.0.0.1:15173");
+  await page.goto("/");
   const png = await page.evaluate(() => {
     const c = document.createElement("canvas");
     c.width = 640;
@@ -80,7 +80,7 @@ test("upload pair, draw, zoom, move, resize, classify, undo and delete", async (
 test("saved boxes survive refresh and reload protects unsaved changes", async ({
   page,
 }) => {
-  await page.goto("http://127.0.0.1:15173");
+  await page.goto("/");
   const image = await page.evaluate(async () => {
     const canvas = document.createElement("canvas");
     canvas.width = 640;
@@ -104,7 +104,7 @@ test("saved boxes survive refresh and reload protects unsaved changes", async ({
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.locator(".local")).toHaveText("No unsaved changes");
   const saved = await page.request.get(
-    `http://127.0.0.1:15173/api/images/${image.id}/annotations`,
+    `/api/images/${image.id}/annotations`,
   );
   expect((await saved.json()).annotations).toHaveLength(1);
   await page.reload();
@@ -122,7 +122,7 @@ test("saved boxes survive refresh and reload protects unsaved changes", async ({
 });
 
 test('COCO download warns about unsaved edits and exports persisted data', async ({page}) => {
-  await page.goto('http://127.0.0.1:15173');
+  await page.goto('/');
   const image = await page.evaluate(async () => {
     const canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;
     const blob=await new Promise<Blob>(r=>canvas.toBlob(b=>r(b!)));
@@ -144,7 +144,7 @@ test('COCO download warns about unsaved edits and exports persisted data', async
   const download=await pending;
   expect(download.suggestedFilename()).toBe('pcbguard-coco.zip');
   expect(await download.failure()).toBeNull();
-  const saved=await page.request.get(`http://127.0.0.1:15173/api/images/${image.id}/annotations`);
+  const saved=await page.request.get(`/api/images/${image.id}/annotations`);
   expect((await saved.json()).annotations).toHaveLength(0);
   await expect(page.locator('.annotation')).toHaveCount(1);
 });

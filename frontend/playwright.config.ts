@@ -1,8 +1,14 @@
 import { defineConfig } from "@playwright/test";
+
+const deployedUrl = process.env.PLAYWRIGHT_BASE_URL;
 export default defineConfig({
   testDir: "./e2e",
-  use: { headless: true, viewport: { width: 1440, height: 1000 } },
-  webServer: [
+  use: {
+    baseURL: deployedUrl || "http://127.0.0.1:15173",
+    headless: true,
+    viewport: { width: 1440, height: 1000 },
+  },
+  webServer: deployedUrl ? undefined : [
     {
       command: "python -m uvicorn backend.app.main:app --port 18000",
       cwd: "..",
