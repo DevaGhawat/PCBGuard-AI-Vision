@@ -17,6 +17,9 @@ header {
   gap: 28px;
   padding: 0 28px;
 }
+.study-link {
+  color: #a9e4d0;
+}
 .brand {
   color: white;
   font-size: 25px;

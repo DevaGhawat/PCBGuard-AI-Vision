@@ -26,24 +26,25 @@ import {
   redo,
 } from "./annotations";
 import "./style.css";
-type Metadata = {
-  id: string;
-  width: number;
-  height: number;
-  image_url: string;
-  reference_url: string | null;
-};
+import { Metadata, studyMode, useStudy } from "./study";
 function App() {
+  const study = useStudy();
+  const trial = study.session;
+  const [referenceReady, setReferenceReady] = useState("");
+  const gated = studyMode && !study.active;
   const [meta, setMeta] = useState<Metadata | null>(null);
   const [images, setImages] = useState<Metadata[]>([]);
   const [saved, setSaved] = useState("[]");
   const [bitmap, setBitmap] = useState<HTMLImageElement>();
-  const [history, setHistory] = useState(emptyHistory);
-  const [predictions, setPredictions] = useState<Prediction[]>([]);
-  const [rejected, setRejected] = useState<string[]>([]);
+  const [localHistory, setHistory] = useState(emptyHistory);
+  const [localPredictions, setPredictions] = useState<Prediction[]>([]);
+  const [localRejected, setRejected] = useState<string[]>([]);
+  const history = trial?.history ?? localHistory;
+  const predictions = trial?.predictions ?? localPredictions;
+  const rejected = trial?.rejected ?? localRejected;
   const pending = predictions.filter((p) =>
     !rejected.includes(p.id) && !history.present.some((box) => box.id === p.id));
-  const dirty = JSON.stringify(history.present) !== saved;
+  const dirty = !studyMode && JSON.stringify(history.present) !== saved;
   const [selected, setSelected] = useState<string | null>(null);
   const [classId, setClassId] = useState(0);
   const [mode, setMode] = useState<"draw" | "select" | "pan">("draw");
@@ -51,7 +52,8 @@ function App() {
   const [size, setSize] = useState({ width: 700, height: 600 });
   const [draft, setDraft] = useState<Box | null>(null);
   const [status, setStatus] = useState("Upload a PCB image to begin");
-  const [busy, setBusy] = useState(false);
+  const [editorBusy, setBusy] = useState(false);
+  const busy = editorBusy || study.busy;
   const [error, setError] = useState("");
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Konva.Stage>(null);
@@ -90,6 +92,7 @@ function App() {
     };
   }, [meta]);
   useEffect(() => {
+    if (studyMode) return;
     fetch("/api/images")
       .then(async (response) => {
         if (!response.ok) throw new Error("Could not list uploaded images");
@@ -107,6 +110,16 @@ function App() {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
+  useEffect(() => {
+    if (!studyMode) return;
+    const image = trial?.image ?? null;
+    setMeta(image); setBitmap(undefined); setReferenceReady(""); setSelected(null); setDraft(null);
+    start.current = null; pan.current = null; setMode("draw"); setClassId(0);
+    if (image) fit(image);
+  }, [trial?.id]);
+  useEffect(() => {
+    if (gated) { setDraft(null); start.current = null; pan.current = null; }
+  }, [gated]);
   async function reopen(image: Metadata) {
     if (dirty && !window.confirm("Discard unsaved annotations and reload?"))
       return;
@@ -172,6 +185,7 @@ function App() {
   }
   async function suggest() {
     if (!meta || busy) return;
+    if (studyMode) { study.event("suggest"); return; }
     setBusy(true);
     setError("");
     setStatus("Running defect detector…");
@@ -190,7 +204,8 @@ function App() {
   }
   function accept({ confidence: _confidence, ...box }: Prediction) {
     if (!meta) return;
-    setHistory((h) => commit(h, [...h.present, { ...box, source: "ai" }], meta));
+    if (studyMode) study.event("accept", {target: box.id});
+    else setHistory((h) => commit(h, [...h.present, { ...box, source: "ai" }], meta));
     setSelected(box.id);
     setMode("select");
   }
@@ -255,6 +270,12 @@ function App() {
       setError("Box must have positive dimensions and stay inside the image.");
       return;
     }
+    if (studyMode) {
+      const old = history.present.find(b => b.id === box.id);
+      if (old && (["x","y","width","height","class_id"] as const).some(k => old[k] !== box[k]))
+        study.event("edit", {target: box.id, box});
+      return;
+    }
     setHistory((h) =>
       commit(
         h,
@@ -266,7 +287,8 @@ function App() {
   function finish() {
     if (draft && meta && validBox(draft, meta)) {
       const box = { ...draft, id: crypto.randomUUID() };
-      setHistory((h) => commit(h, [...h.present, box], meta));
+      if (studyMode) study.event("draw", {box});
+      else setHistory((h) => commit(h, [...h.present, box], meta));
       setSelected(box.id);
     }
     setDraft(null);
@@ -289,13 +311,34 @@ function App() {
         <div className="brand">
           PCB<span>Guard</span>
         </div>
-        <span>PCB annotation workspace</span>
+        <span>{studyMode ? "Annotation effort pilot" : "PCB annotation workspace"}</span>
+        {!studyMode && <a className="study-link" href="/?study=1">Open study</a>}
         <span className="local">
-          {dirty ? "Unsaved changes" : "No unsaved changes"}
+          {studyMode ? trial?.status ?? "Study setup" : dirty ? "Unsaved changes" : "No unsaved changes"}
         </span>
       </header>
       <main>
         <aside style={busy ? { pointerEvents: "none" } : undefined}>
+          {studyMode ? <section>
+            <h2>{study.assignment ? (study.assignment.condition === "A" ? "A · Manual" : "B · AI-assisted") : "Study queue"}</h2>
+            <p>{study.assignment?.original_id}</p>
+            {!trial && study.assignment && <button onClick={study.open}>Prepare image pair</button>}
+            {trial && !study.active && trial.status !== "complete" &&
+              <button disabled={busy || !bitmap || referenceReady !== meta?.id || !!study.error}
+                onClick={() => study.event(trial.status === "ready" ? "start" : trial.status === "running" ? "recover" : "resume")}>
+                {trial.status === "ready" ? "Start annotation" : trial.status === "running" ? "Recover interrupted session" : "Resume annotation"}
+              </button>}
+            {study.active && <>
+              <button onClick={() => study.event("pause")}>Pause</button>
+              <button disabled={busy || (trial?.condition === "B" && (!trial.suggested || pending.length > 0))}
+                onClick={() => study.event("complete")}>Confirm final annotations</button>
+            </>}
+            {trial?.status === "complete" && <button onClick={study.next}>Next assignment</button>}
+            {!study.assignment && !study.error && <p>No pending assignment.</p>}
+            {trial?.uncertain && <p>Interrupted timing. This image is flagged for analysis.</p>}
+            {gated && error && <p role="alert">{error}</p>}
+            {study.error && <p role="alert">{study.error}</p>}
+          </section> : <>
           <label>
             Previously uploaded images
             <select
@@ -348,7 +391,8 @@ function App() {
             <button className="primary" disabled={busy}>
               Open image pair
             </button>
-          </form>
+          </form></>}
+          <div hidden={gated}>
           <h2>Defect class</h2>
           <label>
             Class for new boxes
@@ -415,7 +459,8 @@ function App() {
               </p>
               <button
                 onClick={() => {
-                  if (meta)
+                  if (studyMode && selected) study.event("delete", {target: selected});
+                  else if (meta)
                     setHistory((h) =>
                       commit(
                         h,
@@ -430,10 +475,11 @@ function App() {
               </button>
             </section>
           )}
+          </div>
         </aside>
         <section
           className="workspace"
-          style={busy ? { pointerEvents: "none", opacity: 0.6 } : undefined}
+          style={{visibility: gated ? "hidden" : undefined, pointerEvents: busy ? "none" : undefined}}
         >
           <div className="toolbar">
             <div>
@@ -454,13 +500,13 @@ function App() {
             <div>
               <button
                 disabled={!history.past.length}
-                onClick={() => setHistory(undo)}
+                onClick={() => studyMode ? study.event("undo") : setHistory(undo)}
               >
                 Undo
               </button>
               <button
                 disabled={!history.future.length}
-                onClick={() => setHistory(redo)}
+                onClick={() => studyMode ? study.event("redo") : setHistory(redo)}
               >
                 Redo
               </button>
@@ -617,19 +663,23 @@ function App() {
             </p>
           )}
         </section>
-        <aside className="reference">
+        <aside className="reference" style={{visibility: gated ? "hidden" : undefined}}>
+          {(!studyMode || trial?.condition === "B") && <>
           <h2>AI suggestions</h2>
           <button disabled={!bitmap || busy} onClick={suggest}>Suggest defects</button>
           {pending.map((p, i) => (
             <div className="suggestion" key={p.id}>
               <p>AI {i + 1} · {classes[p.class_id]} · {Math.round(100 * p.confidence)}%</p>
               <button disabled={busy} onClick={() => accept(p)}>Accept &amp; edit</button>{" "}
-              <button disabled={busy} onClick={() => setRejected((ids) => [...ids, p.id])}>Reject</button>
+              <button disabled={busy} onClick={() => studyMode ? study.event("reject", {target:p.id}) : setRejected((ids) => [...ids, p.id])}>Reject</button>
             </div>
           ))}
+          {studyMode && trial?.suggested && !pending.length && <p>No pending suggestions.</p>}
+          </>}
           <h2>Reference image</h2>
           {meta?.reference_url ? (
             <img
+              key={meta.id} onLoad={() => setReferenceReady(meta.id)}
               src={meta.reference_url}
               alt="Defect-free PCB reference"
               onError={() => setError("Could not load the reference image.")}
@@ -640,8 +690,8 @@ function App() {
             </p>
           )}
           <p>
-            Boxes use original-image pixels. Use Save to persist edits. Reload
-            restores the last saved annotations.
+            {studyMode ? "Study edits are recorded automatically. Confirm the final annotations to finish this image." : <>Boxes use original-image pixels. Use Save to persist edits. Reload
+            restores the last saved annotations.</>}
           </p>
         </aside>
       </main>

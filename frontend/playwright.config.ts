@@ -14,6 +14,7 @@ export default defineConfig({
       cwd: "..",
       url: "http://127.0.0.1:18000/api/health",
       env: {
+        STUDY_INPUT_DIR: "storage/browser-study-fixtures",
         DATABASE_URL: "sqlite:///./storage/browser-test.db",
         UPLOAD_DIR: "storage/browser-test-uploads",
       },

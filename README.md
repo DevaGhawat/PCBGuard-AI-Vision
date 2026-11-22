@@ -133,7 +133,11 @@ Run `python -m pip install -r requirements-training.txt` and `python scripts/tra
 
 ## Evaluate YOLO11n
 
-Validation selected confidence **0.55** for the proposed official evaluation. The editor uses **0.25** for higher recall during human review. The evaluation guide records the validation results, frozen matching rule, latency measurements and command awaiting review for the 500-image official split. [Model evaluation](docs/MODEL_EVALUATION.md)
+The final official test covered 500 images. YOLO11n achieved mAP@50 of 0.973245 and mAP@50:95 of 0.763741. At the validation-selected confidence of 0.55 its micro-F1 was 0.942572. The live editor uses 0.25 for human review. [Model evaluation](docs/MODEL_EVALUATION.md)
+
+## Annotation effort pilot
+
+The study workspace at `/?study=1` records timed manual and AI-assisted annotation in SQLite. Twelve distinct validation images per condition are assigned in advance. The protocol includes setup, the complete order, interruption handling, COCO export and offline quality scoring. Human measurement awaits review. [Study procedure and analysis](docs/EFFORT_STUDY.md)
 
 ## Planned stack
 

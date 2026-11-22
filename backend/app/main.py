@@ -13,66 +13,16 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from PIL import Image
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import ForeignKey, create_engine, delete, make_url, select
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+from sqlalchemy import create_engine, make_url, select
+from sqlalchemy.orm import Session
 from .inference import CLASSES, Detector, PredictionSet
+
+from .models import Base, StoredImage, Annotation, AnnotationBox, AnnotationSet, ImageMetadata, metadata, replace_annotations
+from .study import study_router, assignment_for, Trial
 
 FORMATS = {"JPEG": (".jpg", "image/jpeg"), "PNG": (".png", "image/png")}
 MEDIA_TYPES = dict(FORMATS.values())
 MAX_IMAGE_PIXELS = 16_000_000
-
-
-class Base(DeclarativeBase):
-    pass
-
-
-class StoredImage(Base):
-    __tablename__ = "images"
-
-    id: Mapped[str] = mapped_column(primary_key=True)
-    tested_path: Mapped[str]
-    reference_path: Mapped[str | None]
-    width: Mapped[int]
-    height: Mapped[int]
-    created_at: Mapped[str]
-
-
-class Annotation(Base):
-    __tablename__ = "annotations"
-    image_id: Mapped[str] = mapped_column(ForeignKey("images.id"), primary_key=True)
-    id: Mapped[str] = mapped_column(primary_key=True)
-    position: Mapped[int]
-    class_id: Mapped[int]
-    x: Mapped[float]
-    y: Mapped[float]
-    width: Mapped[float]
-    height: Mapped[float]
-    source: Mapped[str | None]
-
-
-class AnnotationBox(BaseModel):
-    model_config = ConfigDict(from_attributes=True, extra="forbid")
-    id: UUID
-    class_id: int = Field(strict=True, ge=0, le=5)
-    x: float = Field(ge=0, allow_inf_nan=False)
-    y: float = Field(ge=0, allow_inf_nan=False)
-    width: float = Field(ge=1, allow_inf_nan=False)
-    height: float = Field(ge=1, allow_inf_nan=False)
-    source: Literal["ai"] | None = None
-
-
-class AnnotationSet(BaseModel):
-    annotations: list[AnnotationBox]
-
-
-class ImageMetadata(BaseModel):
-    id: UUID
-    width: int
-    height: int
-    created_at: datetime
-    image_url: str
-    reference_url: str | None
 
 
 def validate_image(upload: UploadFile, field: str, limit: int) -> tuple[str, tuple[int, int]]:
@@ -98,19 +48,10 @@ def validate_image(upload: UploadFile, field: str, limit: int) -> tuple[str, tup
     return suffix, size
 
 
-def metadata(row: StoredImage) -> ImageMetadata:
-    url = f"/api/images/{row.id}"
-    return ImageMetadata(
-        id=row.id, width=row.width, height=row.height, created_at=row.created_at,
-        image_url=f"{url}/tested",
-        reference_url=f"{url}/reference" if row.reference_path else None,
-    )
-
-
 def create_app(
     *, database_url: str | None = None, upload_dir: Path | None = None,
     max_upload_bytes: int | None = None,
-    detector: Detector | None = None,
+    detector: Detector | None = None, study_inputs: Path | None = None,
 ) -> FastAPI:
     url = make_url(database_url or os.getenv("DATABASE_URL", "sqlite:///./storage/pcbguard.db"))
     if url.get_backend_name() != "sqlite" or url.database in (None, "", ":memory:"):
@@ -140,6 +81,8 @@ def create_app(
             engine.dispose()
 
     api = FastAPI(title="PCBGuard", lifespan=lifespan)
+
+    api.include_router(study_router(engine, storage, study_inputs or Path(os.getenv("STUDY_INPUT_DIR", "storage/study-inputs")), detector))
 
     @api.get("/api/health")
     def health() -> dict[str, str]:
@@ -244,12 +187,17 @@ def create_app(
     def list_images() -> list[ImageMetadata]:
         with Session(engine) as session:
             return [metadata(row) for row in session.scalars(
-                select(StoredImage).order_by(StoredImage.created_at.desc())
+                select(StoredImage).where(~StoredImage.id.in_(select(Trial.image_id))).order_by(StoredImage.created_at.desc())
             )]
 
     @api.post("/api/images/{image_id}/predict")
     def predict(image_id: UUID) -> PredictionSet:
         image = get_image(image_id)
+        with Session(engine) as session:
+            trial = assignment_for(session, image.id)
+            if trial:
+                raise HTTPException(403, "Manual condition disables AI." if trial.condition == "A"
+                                    else "Request suggestions through the timed study session.")
         return detector.predict(image_id, storage / image.tested_path, image.width, image.height)
 
     @api.get("/api/images/{image_id}/annotations", response_model_exclude_none=True)
@@ -264,18 +212,10 @@ def create_app(
     @api.put("/api/images/{image_id}/annotations", response_model_exclude_none=True)
     def save_annotations(image_id: UUID, payload: AnnotationSet) -> AnnotationSet:
         image = get_image(image_id)
-        if len({box.id for box in payload.annotations}) != len(payload.annotations):
-            raise HTTPException(422, "Annotation IDs must be unique within an image")
-        for box in payload.annotations:
-            if box.x + box.width > image.width or box.y + box.height > image.height:
-                raise HTTPException(422, "Annotations must stay inside image boundaries")
         with Session(engine) as session, session.begin():
-            session.execute(delete(Annotation).where(Annotation.image_id == str(image_id)))
-            for position, box in enumerate(payload.annotations):
-                session.add(Annotation(
-                    image_id=str(image_id), position=position,
-                    **box.model_dump(mode="json"),
-                ))
+            if assignment_for(session, image.id):
+                raise HTTPException(409, "Use the study controls to record annotations.")
+            replace_annotations(session, image, payload)
         return payload
 
     @api.get("/api/images/{image_id}")

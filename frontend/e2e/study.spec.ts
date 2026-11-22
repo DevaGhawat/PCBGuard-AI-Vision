@@ -1,0 +1,95 @@
+import { expect, test } from "@playwright/test";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+
+test("timed study locks manual AI, resumes recorded edits and confirms both conditions", async ({page, request}) => {
+  test.skip(!!process.env.PLAYWRIGHT_BASE_URL, "Synthetic plan is installed only in the disposable local test backend");
+  await page.goto("/");
+  const jpeg = Buffer.from(await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 256;
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  }), "base64");
+  const dir = fileURLToPath(new URL("../../storage/browser-study-fixtures",import.meta.url));
+  await mkdir(dir,{recursive:true});
+  const assignments = [];
+  for (const condition of ["A","B"]) {
+    const original_id = "synthetic_" + randomUUID().replaceAll("-","");
+    const hashes: Record<string, string> = {};
+    for (const role of ["tested","reference"]) {
+      let pixels = jpeg;
+      if (condition === "B" && process.env.PCBGUARD_REAL_AI === "1") {
+        const directory = role === "tested" ? "images" : "references";
+        // The ordinary editor smoke image was explicitly excluded from the human pilot.
+        const file = "../../data/processed/deeppcb/" + directory + "/val/group00041__00041002.jpg";
+        pixels = await readFile(fileURLToPath(new URL(file, import.meta.url)));
+      }
+      await writeFile(join(dir,original_id+"-"+role+".jpg"),pixels);
+      hashes[role+"_sha256"] = createHash("sha256").update(pixels).digest("hex");
+    }
+    assignments.push({original_id,condition,...hashes});
+  }
+  await writeFile(join(dir,"plan.json"),JSON.stringify({assignments}));
+  await page.goto("/?study=1");
+  const button = (name: string) => page.getByRole("button",{name,exact:true});
+  await button("Prepare image pair").click();
+  await expect(page.locator(".canvas")).toBeHidden();
+  await button("Start annotation").click();
+  await expect(page.locator(".canvas")).toBeVisible();
+  await expect(button("Suggest defects")).toHaveCount(0);
+  const next = async () => (await request.get("/api/study/next")).json();
+  const trial = (await next()).session;
+  expect((await request.post("/api/images/"+trial.image.id+"/predict")).status()).toBe(403);
+  const bounds = (await page.locator(".canvas").boundingBox())!;
+  await page.mouse.move(bounds.x+50,bounds.y+60);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x+100,bounds.y+120);
+  await page.mouse.up();
+  await expect(page.locator(".annotation")).toHaveCount(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await expect(button("Resume annotation")).toBeEnabled();
+  await expect(page.locator(".canvas")).toBeHidden();
+  const paused = (await next()).session;
+  expect(paused.status).toBe("paused");
+  expect(paused.active_ms).toBeGreaterThan(0);
+  await page.reload();
+  await expect(button("Resume annotation")).toBeEnabled();
+  expect((await next()).session.active_ms).toBe(paused.active_ms);
+  await button("Resume annotation").click();
+  await expect(page.locator(".annotation")).toHaveCount(1);
+  await button("Undo").click();
+  await expect(page.locator(".annotation")).toHaveCount(0);
+  await button("Redo").click();
+  await expect(page.locator(".annotation")).toHaveCount(1);
+  await button("Confirm final annotations").click();
+  await button("Next assignment").click();
+  expect((await (await request.get("/api/images/"+trial.image.id+"/annotations")).json()).annotations).toHaveLength(1);
+  await button("Prepare image pair").click();
+  await button("Start annotation").click();
+  await expect(button("Suggest defects")).toBeEnabled();
+  await expect(button("Confirm final annotations")).toBeDisabled();
+  if (process.env.PCBGUARD_REAL_AI === "1") {
+    const prediction = page.waitForResponse(r => r.url().endsWith("/events") && r.request().postDataJSON()?.kind === "suggest");
+    await button("Suggest defects").click();
+    const response = await prediction;
+    expect(response.status()).toBe(200);
+    const proposals = (await response.json()).predictions;
+    expect(proposals.length).toBeGreaterThan(1);
+    await button("Accept & edit").first().click();
+    const corrected = (proposals[0].class_id + 1) % 6;
+    await page.getByLabel("Selected box class").selectOption(String(corrected));
+    for (const _ of proposals.slice(1)) await button("Reject").first().click();
+    const reviewed = (await next()).session;
+    expect(reviewed.history.present[0]).toMatchObject({class_id:corrected,source:"ai"});
+    expect(reviewed.rejected).toHaveLength(proposals.length-1);
+  } else {
+    await button("Pause").click();
+    await expect(button("Resume annotation")).toBeEnabled();
+    return;
+  }
+  await button("Confirm final annotations").click();
+  await button("Next assignment").click();
+  await expect(page.getByText("No pending assignment.")).toBeVisible();
+});

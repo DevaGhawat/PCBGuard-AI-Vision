@@ -1,6 +1,8 @@
 # YOLO11n evaluation protocol
 
-The frozen confidence cutoff for the proposed official evaluation is **0.55**. The live annotation editor deliberately uses **0.25** to show reviewers more candidate defects. The 500-image official evaluation awaits review.
+## Final official test
+
+The completed run `reports/evaluation/test-20261122T192716843168Z` scored 500 images containing 3,140 defects. Ultralytics mAP@50 was **0.973245** and mAP@50:95 was **0.763741**. At the frozen confidence of **0.55**, same-class matching at IoU ≥ 0.50 yielded 2,979 TP, 202 FP and 161 FN. Operating precision was **0.936498**, recall **0.948726** and micro-F1 **0.942572**. Across 2,500 CPU application requests the median was **98.60 ms** and p95 was **133.06 ms**. The editor and annotation-effort pilot use the previously deployed **0.25** threshold.
 
 ## Validation evidence
 
@@ -51,7 +53,7 @@ Both modes reconstruct seed-42 membership from the official trainval and test fi
 
 Each run creates a fresh, Git-ignored directory under `reports/evaluation/`. `results.json` records the command, environment, checkpoint and manifest hashes, protocol, standard and operating-point metrics, and latency. `per-image.csv` contains TP/FP/FN. `latency.csv` contains paired forward and endpoint times for each image and repeat. The directory also holds the evaluated image list, dataset YAML, failure PNGs and, for validation, the proposed `freeze.json`.
 
-After review, the command for the official evaluation is:
+The completed official run used this command (recorded for provenance).
 
 ```powershell
 .venv/training/Scripts/python.exe scripts/evaluate_yolo11n.py final-test --freeze config/yolo11n-evaluation-freeze.json

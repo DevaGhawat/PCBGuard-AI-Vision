@@ -27,14 +27,17 @@
 - [x] Fine-tune YOLO11n on the 850/150 train/validation split. Checkpoint hash, run ID and validation metrics are recorded in the training guide.
 - [x] Live CPU prediction and human review via `POST /api/images/{id}/predict`. A Chromium workflow uploaded a validation image, received seven suggestions, rejected one, corrected another, saved, reloaded and checked the exported COCO box. All five browser workflows passed locally and through Compose. The Python suite passed 23 tests and the frontend passed five unit tests, TypeScript and the production build.
 - [ ] OpenCV paired diff candidates and QA matching against current annotations with both `possible_missing_defect` and `possible_boundary_error`.
-- [ ] Persist timing, edits, accept/reject and warning review actions.
+- [x] Persist manual and AI-assisted study timing, edits and accept/reject actions.
+- [ ] Record QA warning reviews when QA is implemented.
 
 **Stage 2 acceptance:** Actual live inference â†’ proposal correction â†’ discrepancy flags â†’ save/export works in the app, not a separate script.
 
 ## Stage 3 â€” Evidence and submission
-- [x] Verify the evaluation tooling on validation, audit all 750 timing observations, and freeze the evaluation cutoff at 0.55. The editor uses 0.25 for higher recall. [Validation evidence and proposed official-test command](docs/MODEL_EVALUATION.md)
-- [ ] After protocol review, run the official 500-image evaluation once and report mAP@50, mAP@50:95, per-class P/R, latency and failure examples.
-- [ ] Human effort: condition A manual, B YOLO, C YOLO+QA, equal reference access, balanced images and event logs.
+- [x] Verify the evaluation tooling on validation, audit all 750 timing observations, and freeze the evaluation cutoff at 0.55. The editor uses 0.25 for higher recall. [Evaluation evidence and run provenance](docs/MODEL_EVALUATION.md)
+- [x] Complete the frozen official detector evaluation on 500 images and 3,140 defects. mAP@50 was 0.973245 and mAP@50:95 was 0.763741.
+- [x] Implement the A/B single-annotator pilot, frozen 12/12 validation assignment, SQLite event logging, active timing, offline scoring and synthetic-session tests. [Study protocol](docs/EFFORT_STUDY.md)
+- [ ] Review the pilot protocol, collect real annotations and report time savings alongside corrected-label quality.
+- [ ] Consider a separate YOLO+QA condition after QA validation.
 - [ ] QA: real missed-defect recovery + false-alert rate; synthetic missing/shifted box robustness as **separate** tests.
 - [ ] Report limitations: artificial defects, near-duplicate/layout risk, single annotator if applicable, licensing.
 - [x] Reproducible detector evaluation script, verified checkpoint provenance and CPU Docker build.

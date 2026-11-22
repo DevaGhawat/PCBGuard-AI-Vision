@@ -7,9 +7,11 @@ services:
       DATABASE_URL: sqlite:////data/pcbguard.db
       UPLOAD_DIR: /data/uploads
       MAX_UPLOAD_MB: "25"
+      STUDY_INPUT_DIR: /study
       MODEL_PATH: ${MODEL_PATH:-/models/best.pt}
     volumes:
       - pcbguard-data:/data
+      - ./storage/study-inputs:/study:ro
       - ./model_weights:/models:ro
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=2).close()"]
