@@ -1,6 +1,6 @@
 # PCBGuard â€” execution plan for Codex
 
-**Status:** Stage 0 verified on official DeepPCB. Stage 1 is verified through Milestone 4. See [Stage 0 validation](docs/STAGE_0_VALIDATION.md) for dataset commands and results.
+**Status:** Stage 1 is complete. Stage 2 is verified through live CPU inference and human correction. See [Stage 0 validation](docs/STAGE_0_VALIDATION.md) and [training evidence](docs/STAGE_2_TRAINING.md).
 
 ## Stage 0 â€” Git initialization, dataset acquisition, and validation
 
@@ -23,9 +23,9 @@
 ## Stage 2 â€” AI assist and QA
 - [x] Prepare the YOLO11n train/validation pipeline and document CPU and CUDA commands, checkpoint provenance and DataLab transfer. See [Stage 2 training](docs/STAGE_2_TRAINING.md).
 - [x] Verify CPU smoke training on official DeepPCB train/validation and check both checkpoints, metrics and prediction files.
-- [ ] Run the YOLO11n training smoke test on SRH DataLab CUDA.
-- [ ] Fine-tune YOLO11n using only train/val; document hyperparameters and validation. Optional YOLO11s comparison only after MVP.
-- [ ] Live FastAPI `/predict` with correct six-class labels; UI accept/reject/correct buttons.
+- [x] Complete CUDA smoke training on SRH DataLab with zero DataLoader workers.
+- [x] Fine-tune YOLO11n on the 850/150 train/validation split. Checkpoint hash, run ID and validation metrics are recorded in the training guide.
+- [x] Live CPU prediction and human review via `POST /api/images/{id}/predict`. A Chromium workflow uploaded a validation image, received seven suggestions, rejected one, corrected another, saved, reloaded and checked the exported COCO box. All five browser workflows passed locally and through Compose. The Python suite passed 23 tests and the frontend passed five unit tests, TypeScript and the production build.
 - [ ] OpenCV paired diff candidates and QA matching against current annotations with both `possible_missing_defect` and `possible_boundary_error`.
 - [ ] Persist timing, edits, accept/reject and warning review actions.
 

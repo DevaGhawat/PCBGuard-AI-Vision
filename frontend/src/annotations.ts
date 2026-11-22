@@ -1,11 +1,13 @@
 export type Box = {
   id: string;
+  source?: "ai";
   class_id: number;
   x: number;
   y: number;
   width: number;
   height: number;
 };
+export type Prediction = Box & { confidence: number };
 export type Point = { x: number; y: number };
 export type View = Point & { scale: number };
 export type Size = { width: number; height: number };

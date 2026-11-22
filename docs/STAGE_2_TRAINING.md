@@ -14,8 +14,8 @@ Use `curl.exe` in Windows PowerShell. Preflight checks the YAML, the six classes
 
 ```sh
 python scripts/train_yolo11n.py smoke --device cpu --batch 4 --workers 0
-python scripts/train_yolo11n.py smoke --device 0 --batch 4 --workers 2
-python scripts/train_yolo11n.py train --device 0 --batch 16 --workers 4
+python scripts/train_yolo11n.py smoke --device 0 --batch 4 --workers 0
+python scripts/train_yolo11n.py train --device 0 --batch 16 --workers 0
 python scripts/train_yolo11n.py train --device cpu --batch 4 --workers 0
 python scripts/train_yolo11n.py validate --device cpu --batch 4 --workers 0 --weights model_weights/best.pt
 ```
@@ -54,4 +54,17 @@ Compare the retrieved checkpoint's SHA-256 with the recorded `output_checkpoints
 
 ## Milestone verification
 
-The local Windows run used Python 3.11.9, PyTorch 2.12.1+cpu and Ultralytics 8.3.230. Preflight passed for the original prepared dataset and for a local extraction of the transfer archive. The CPU smoke command completed one epoch on 17 training images, validated on all 150 validation images, and produced both checkpoints, overall and six-class metrics, and eight prediction images. The local PyTorch build had no CUDA support. SRH DataLab access and full training are pending. The 500 official test images were held out.
+The local Windows run used Python 3.11.9, PyTorch 2.12.1+cpu and Ultralytics 8.3.230. Preflight passed for the original prepared dataset and for a local extraction of the transfer archive. The CPU smoke command completed one epoch on 17 training images, validated on all 150 validation images, and produced both checkpoints, overall and six-class metrics, and eight prediction images.
+
+The project owner completed CUDA smoke training and full fine-tuning on the SRH DataLab NVIDIA RTX A6000. Setting `--workers 0` resolved the DataLoader shared-memory issue by loading batches in the training process. The downloaded checkpoint records run `train-20261119T153615483792Z`, Ultralytics 8.3.230, device 0, batch 16, 640 px, seed 42, a 100-epoch budget and patience 20.
+
+The seed-42 split of the official trainval set was board-group-stratified. The 850 training images and 150 validation images share board groups, so this split is **not board-group-disjoint**. These validation scores measure performance on held-out images from that split. The 500 official test images remain reserved for final evaluation.
+
+| Validation metric stored in best.pt | Value |
+|---|---:|
+| Precision | 0.96566 |
+| Recall | 0.96520 |
+| mAP@50 | 0.98508 |
+| mAP@50:95 | 0.80156 |
+
+SHA-256 verified locally for `model_weights/best.pt` on 22 November 2026: `40c370c9958d83e5a3e0d3573bb8541b7dced8eb088ff7b23029e8141b06da35`.

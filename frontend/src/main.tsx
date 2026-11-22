@@ -3,13 +3,16 @@ import { createRoot } from "react-dom/client";
 import {
   Stage,
   Layer,
+  Group,
   Image as CanvasImage,
   Rect,
+  Text,
   Transformer,
 } from "react-konva";
 import Konva from "konva";
 import {
   Box,
+  Prediction,
   Point,
   View,
   classes,
@@ -36,6 +39,10 @@ function App() {
   const [saved, setSaved] = useState("[]");
   const [bitmap, setBitmap] = useState<HTMLImageElement>();
   const [history, setHistory] = useState(emptyHistory);
+  const [predictions, setPredictions] = useState<Prediction[]>([]);
+  const [rejected, setRejected] = useState<string[]>([]);
+  const pending = predictions.filter((p) =>
+    !rejected.includes(p.id) && !history.present.some((box) => box.id === p.id));
   const dirty = JSON.stringify(history.present) !== saved;
   const [selected, setSelected] = useState<string | null>(null);
   const [classId, setClassId] = useState(0);
@@ -110,6 +117,8 @@ function App() {
       if (!response.ok) throw new Error(`Reload failed (${response.status})`);
       const data = await response.json();
       setMeta(image);
+      setPredictions([]);
+      setRejected([]);
       setHistory({ ...emptyHistory(), present: data.annotations });
       setSaved(JSON.stringify(data.annotations));
       setSelected(null);
@@ -161,6 +170,30 @@ function App() {
       setBusy(false);
     }
   }
+  async function suggest() {
+    if (!meta || busy) return;
+    setBusy(true);
+    setError("");
+    setStatus("Running defect detector…");
+    try {
+      const response = await fetch(`/api/images/${meta.id}/predict`, { method: "POST" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail || `Inference failed (${response.status})`);
+      setPredictions(body.predictions);
+      setStatus(body.predictions.length ? `Detector returned ${body.predictions.length} suggestions` : "No defects suggested");
+    } catch (e) {
+      setStatus("Inference failed");
+      setError(e instanceof Error ? e.message : "Inference unavailable");
+    } finally {
+      setBusy(false);
+    }
+  }
+  function accept({ confidence: _confidence, ...box }: Prediction) {
+    if (!meta) return;
+    setHistory((h) => commit(h, [...h.present, { ...box, source: "ai" }], meta));
+    setSelected(box.id);
+    setMode("select");
+  }
   function fit(m = meta) {
     if (m)
       setView({
@@ -200,6 +233,8 @@ function App() {
       }
       const data: Metadata = await response.json();
       setMeta(data);
+      setPredictions([]);
+      setRejected([]);
       setSaved("[]");
       setImages((items) => [data, ...items]);
       setHistory(emptyHistory());
@@ -254,7 +289,7 @@ function App() {
         <div className="brand">
           PCB<span>Guard</span>
         </div>
-        <span>Manual annotation workspace</span>
+        <span>PCB annotation workspace</span>
         <span className="local">
           {dirty ? "Unsaved changes" : "No unsaved changes"}
         </span>
@@ -311,7 +346,7 @@ function App() {
               />
             </label>
             <button className="primary" disabled={busy}>
-              {busy ? "Uploading…" : "Open image pair"}
+              Open image pair
             </button>
           </form>
           <h2>Defect class</h2>
@@ -348,6 +383,7 @@ function App() {
               >
                 <i style={{ background: colors[box.class_id] }} />
                 {i + 1}. {classes[box.class_id]}
+                {box.source === "ai" && " · AI"}
                 <small>
                   {Math.round(box.width)} × {Math.round(box.height)} px
                 </small>
@@ -491,6 +527,14 @@ function App() {
             >
               <Layer>
                 <CanvasImage image={bitmap} />
+                {pending.map((p, i) => (
+                  <Group key={p.id} x={p.x} y={p.y} listening={false}>
+                    <Rect width={p.width} height={p.height} stroke={colors[p.class_id]}
+                      strokeWidth={3 / view.scale} dash={[7 / view.scale, 4 / view.scale]} />
+                    <Text text={`AI ${i + 1}`} fontSize={13 / view.scale} fill="white"
+                      stroke="#122532" strokeWidth={2 / view.scale} fillAfterStrokeEnabled />
+                  </Group>
+                ))}
                 {history.present.map((box) => (
                   <Rect
                     key={box.id}
@@ -574,6 +618,15 @@ function App() {
           )}
         </section>
         <aside className="reference">
+          <h2>AI suggestions</h2>
+          <button disabled={!bitmap || busy} onClick={suggest}>Suggest defects</button>
+          {pending.map((p, i) => (
+            <div className="suggestion" key={p.id}>
+              <p>AI {i + 1} · {classes[p.class_id]} · {Math.round(100 * p.confidence)}%</p>
+              <button disabled={busy} onClick={() => accept(p)}>Accept &amp; edit</button>{" "}
+              <button disabled={busy} onClick={() => setRejected((ids) => [...ids, p.id])}>Reject</button>
+            </div>
+          ))}
           <h2>Reference image</h2>
           {meta?.reference_url ? (
             <img

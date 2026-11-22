@@ -2,7 +2,7 @@
 
 Project repository â€” [PCBGuard-AI-Vision](https://github.com/DevaGhawat/PCBGuard-AI-Vision).
 
-**Status** · Stage 1 is complete through the CPU Docker deployment. The React/Konva editor supports image pair upload, manual annotation, SQLite save and reload, and COCO ZIP export.
+**Status** · The editor supports manual annotation and human review of live YOLO11n suggestions, with SQLite persistence and COCO ZIP export.
 
 ## Run with Docker Compose
 
@@ -16,7 +16,7 @@ Open the editor at [127.0.0.1:8080](http://127.0.0.1:8080) and check [API health
 
 The Compose project’s `pcbguard-data` named volume stores SQLite and both uploaded images under `/data`. Use `docker compose stop` and `docker compose start` to pause and resume. `docker compose down` also preserves data. Avoid `docker compose down -v` for any project whose data you want to keep. The existing development database and uploads in `storage/` are separate. Each upload accepts up to two 25 MiB files, with a 51 MiB total request limit at Nginx.
 
-The current manual editor starts with an empty volume and needs no DeepPCB files or model weights. The first build needs access to the image registry, PyPI, and npm. When inference is implemented, supply the compliant six-class fine-tuned checkpoint separately, mount it read-only on the backend as `./model_weights/best.pt:/models/best.pt:ro`, and set the planned `MODEL_PATH` to `/models/best.pt`.
+Place the verified six-class DataLab `best.pt` in the local `model_weights/` directory before using Suggest defects. Compose mounts that directory read-only at `/models` and configures the backend with `MODEL_PATH=/models/best.pt`. With an empty directory, manual editing remains available and prediction returns HTTP 503 with a setup message. The backend installs CPU PyTorch and torchvision. The first build needs access to Docker's registry, the PyTorch CPU wheel index, PyPI, Debian mirrors and npm. The [training guide](docs/STAGE_2_TRAINING.md) gives the private checkpoint retrieval command, verified SHA-256, and validation metrics.
 
 To run the Chromium workflows against Compose, point Playwright at an isolated test deployment. These tests write synthetic uploads and annotations to the target application.
 
@@ -41,6 +41,8 @@ Upload a tested JPEG/PNG and optional reference. Choose a class and drag in Draw
 
 Use Save to persist all annotations for the current image. Reload restores the last saved version. The previously uploaded images selector reopens images after browser refresh or backend restart. Unsaved edits trigger discard confirmation on reload or image replacement and a browser warning on refresh/close.
 
+Choose **Suggest defects** for the current tested image. Numbered dashed boxes correspond to the AI suggestions list with class and confidence. **Accept & edit** selects a suggestion as a normal box. Drag or resize it, or change its class before saving. **Reject** dismisses it for this review. Repeated requests keep accepted IDs and current dismissals. Reloading or reopening starts a new review. Only saved boxes enter the COCO ZIP. AI-origin boxes keep their `source: "ai"` and original suggestion UUID through correction, save and reload.
+
 ```powershell
 npm test --prefix frontend
 npm run build --prefix frontend
@@ -50,6 +52,10 @@ npm run test:e2e --prefix frontend
 
 By default, Playwright starts both servers on ports 18000 and 15173 and uses synthetic images with a dedicated database and uploads under Git-ignored `storage/browser-test*` paths. Milestone 4 verification passed five frontend unit tests, the TypeScript check, the production build, three Chromium workflows in both local and Compose modes, and all 19 Python tests, including the three dataset tests.
 
+Set `PCBGUARD_REAL_AI=1` to include the real-model browser workflow. It requires the private checkpoint and prepared validation image `group00041__00041002.jpg`. Use a dedicated Compose project and port for this test so its uploads stay in a separate SQLite volume. The test corrects one suggested class, saves and reloads the annotation, and checks the downloaded COCO JSON for that image.
+
+On 22 November 2026, the 640 × 640 validation image produced seven suggestions. First and repeated prediction calls took 443 and 181 ms on the Windows laptop, and 330 and 129 ms in the CPU Docker backend, measured inside the prediction endpoint. These are two observations per environment on one image. Both deployments passed all five Chromium workflows.
+
 Known tooling notices include a bundle above Vite's 500 kB warning threshold, the existing Starlette TestClient deprecation, and five npm high-severity development dependency advisories involving the glob-matching dependency chain. Public deployment remains pending.
 
 ## Run the upload API
@@ -58,6 +64,8 @@ From the repository root:
 
 ```powershell
 python -m pip install -r requirements.txt
+python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.9.1 torchvision==0.24.1
+python -m pip install ultralytics==8.3.230
 python -m uvicorn backend.app.main:app
 ```
 
@@ -74,6 +82,9 @@ curl.exe -F "image=@tested.jpg" -F "reference=@reference.png" http://127.0.0.1:8
 | GET | `/api/images/{image_id}` | Stored metadata and image URLs |
 | GET | `/api/images/{image_id}/tested` | Stored PCB image bytes |
 | GET | `/api/images/{image_id}/reference` | Stored reference bytes, or `404` if absent |
+| POST | `/api/images/{image_id}/predict` | No request body. Returns `predictions`, `inference_ms` and `model_sha256` |
+
+Each prediction has a stable `id`, a zero-based `class_id` (Open, Short, Mousebite, Spur, Copper, Pin-hole), `confidence` in [0, 1], and top-left `x, y, width, height` in original tested-image pixels. A successful request can return an empty list. CPU inference uses 640 px and confidence 0.25. The model loads once per API process on first use. Timing includes image conversion and the prediction call, including first-call warm-up, and excludes checkpoint loading and queueing. Prediction writes no annotations. Unknown images return 404, missing stored pixels 409, missing or incompatible weights/runtime 503, and invalid detection output 500.
 
 The required `image` and optional `reference` fields accept single-frame JPEG and PNG based on decoded content. Paired images must have the same pixel dimensions. Missing fields and dimension mismatches return `422`, invalid or unsupported files return `415`, and oversized files return `413`. A well-formed unknown image ID returns `404`.
 
@@ -84,6 +95,7 @@ Set these environment variables before starting Uvicorn. The defaults keep all d
 | `DATABASE_URL` | `sqlite:///./storage/pcbguard.db` |
 | `UPLOAD_DIR` | `storage/uploads` |
 | `MAX_UPLOAD_MB` | `25` MiB per file |
+| `MODEL_PATH` | `model_weights/best.pt` locally, `/models/best.pt` in Compose |
 
 SQLite stores one `images` row per upload with a UUID primary key, relative tested and optional reference paths, integer width and height, and an ISO 8601 UTC creation timestamp. Restart with the same database and upload directory to retrieve existing uploads. A separate 16-million-pixel cap limits image decoding. The per-file byte limit is checked after multipart parsing; this local API has no whole-request limit or authentication.
 
@@ -138,6 +150,8 @@ Tell Codex to read `docs/FIRST_CODEX_PROMPT.md` and execute only Task 1. Codex c
 `GET /api/images` lists uploaded images. `GET /api/images/{id}/annotations` returns an `annotations` array. `PUT` to the same URL atomically replaces the array, including an empty array to delete all boxes. Each box has a UUID `id`, integer `class_id` 0–5, and finite original-pixel `x`, `y`, `width`, `height`. Coordinates must stay inside the image, with width and height at least one pixel. Invalid requests return 422 without changing saved annotations.
 
 The new SQLite `annotations` table uses `(image_id, id)` as its primary key, links `image_id` to `images.id`, and stores class, geometry and array order. Startup adds the table to existing databases. Existing uploads start with empty annotation sets. Save failures preserve local edits; successful saves preserve undo/redo. Reload resets editing history to the saved state.
+
+On databases created before AI assistance, startup adds a nullable `source` column. Existing annotation IDs, geometry and order are preserved. The API omits `source` for legacy and manual boxes.
 
 This single-user milestone uses last-successful-save semantics for concurrent clients. There is no conflict detection or autosave. Image listing is currently unpaginated. COCO export is available as described below.
 

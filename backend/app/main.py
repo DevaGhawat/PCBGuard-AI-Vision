@@ -16,6 +16,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import ForeignKey, create_engine, delete, make_url, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+from .inference import CLASSES, Detector, PredictionSet
 
 FORMATS = {"JPEG": (".jpg", "image/jpeg"), "PNG": (".png", "image/png")}
 MEDIA_TYPES = dict(FORMATS.values())
@@ -47,6 +48,7 @@ class Annotation(Base):
     y: Mapped[float]
     width: Mapped[float]
     height: Mapped[float]
+    source: Mapped[str | None]
 
 
 class AnnotationBox(BaseModel):
@@ -57,6 +59,7 @@ class AnnotationBox(BaseModel):
     y: float = Field(ge=0, allow_inf_nan=False)
     width: float = Field(ge=1, allow_inf_nan=False)
     height: float = Field(ge=1, allow_inf_nan=False)
+    source: Literal["ai"] | None = None
 
 
 class AnnotationSet(BaseModel):
@@ -117,6 +120,7 @@ def create_app(
     if limit <= 0:
         raise ValueError("Upload size limit must be positive")
     engine = create_engine(url)
+    detector = Detector(Path(os.getenv("MODEL_PATH", "model_weights/best.pt")))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -124,6 +128,11 @@ def create_app(
             storage.mkdir(parents=True, exist_ok=True)
             Path(url.database).parent.mkdir(parents=True, exist_ok=True)
             Base.metadata.create_all(engine)
+            with engine.begin() as connection:
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
+                columns = connection.exec_driver_sql("PRAGMA table_info(annotations)")
+                if "source" not in {row.name for row in columns}:
+                    connection.exec_driver_sql("ALTER TABLE annotations ADD COLUMN source VARCHAR")
             yield
         finally:
             engine.dispose()
@@ -137,11 +146,10 @@ def create_app(
     @api.get("/api/export/coco")
     def export_coco() -> StreamingResponse:
         package = SpooledTemporaryFile(max_size=8 * 1024 * 1024)
-        names = ("open", "short", "mousebite", "spur", "copper", "pin-hole")
         coco = {
             "images": [], "annotations": [],
             "categories": [{"id": i + 1, "name": name, "supercategory": "pcb_defect"}
-                           for i, name in enumerate(names)],
+                           for i, name in enumerate(CLASSES)],
         }
         try:
             with Session(engine) as session, session.begin(), ZipFile(package, "w", ZIP_DEFLATED) as archive:
@@ -237,7 +245,12 @@ def create_app(
                 select(StoredImage).order_by(StoredImage.created_at.desc())
             )]
 
-    @api.get("/api/images/{image_id}/annotations")
+    @api.post("/api/images/{image_id}/predict")
+    def predict(image_id: UUID) -> PredictionSet:
+        image = get_image(image_id)
+        return detector.predict(image_id, storage / image.tested_path, image.width, image.height)
+
+    @api.get("/api/images/{image_id}/annotations", response_model_exclude_none=True)
     def read_annotations(image_id: UUID) -> AnnotationSet:
         get_image(image_id)
         with Session(engine) as session:
@@ -246,7 +259,7 @@ def create_app(
             ).order_by(Annotation.position))
             return AnnotationSet(annotations=[AnnotationBox.model_validate(row) for row in rows])
 
-    @api.put("/api/images/{image_id}/annotations")
+    @api.put("/api/images/{image_id}/annotations", response_model_exclude_none=True)
     def save_annotations(image_id: UUID, payload: AnnotationSet) -> AnnotationSet:
         image = get_image(image_id)
         if len({box.id for box in payload.annotations}) != len(payload.annotations):

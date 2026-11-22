@@ -36,6 +36,70 @@ def test_health(client):
     assert response.json() == {"status": "ok"}
 
 
+def test_predictions_validate_model_output_and_reuse_model(client, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    image = client.post("/api/images", files={"image": ("pcb.png", image_bytes())}).json()
+    url = f"/api/images/{image['id']}/predict"
+    rows = [[1.5, 2, 10, 16, 0.75, i] for i in range(6)]
+    result = SimpleNamespace(orig_shape=(16, 24), boxes=SimpleNamespace(data=SimpleNamespace(
+        tolist=lambda: rows)))
+    model = Mock()
+    model.predict.return_value = [result]
+    loader = Mock(return_value=model)
+    monkeypatch.setattr("backend.app.inference.load_model", loader)
+    boxes = client.post(url).json()["predictions"]
+    assert [box["class_id"] for box in boxes] == list(range(6))
+    assert len({box["id"] for box in boxes}) == 6
+    for box in boxes:
+        assert [box[k] for k in ("x", "y", "width", "height", "confidence")] == [1.5, 2, 8.5, 14, .75]
+    assert client.post(url).json()["predictions"] == boxes
+    loader.assert_called_once()
+    rows.clear()
+    assert client.post(url).json()["predictions"] == []
+    for bad in ([0, 0, 1, 1, .5], [0, 0, 1, 2, float("nan"), 1],
+                [0, 0, float("inf"), 3, .5, 1], [0, 0, 25, 2, .5, 1],
+                [2, 2, 2, 4, .5, 1], [0, 0, 1, 1, 1.1, 1], [0, 0, 1, 1, .5, 1.5],
+                [0, 0, 1, 1, .5, 6]):
+        rows[:] = [bad]
+        assert client.post(url).status_code == 500
+    assert client.get(url.replace("predict", "annotations")).json() == {"annotations": []}
+
+
+def test_unavailable_prediction_does_not_break_editor(settings, tmp_path, monkeypatch):
+    path = tmp_path / "best.pt"
+    monkeypatch.setenv("MODEL_PATH", str(path))
+    with TestClient(create_app(**settings)) as client:
+        assert client.post(f"/api/images/{uuid4()}/predict").status_code == 404
+        image = client.post("/api/images", files={"image": ("pcb.png", image_bytes())}).json()
+        url = f"/api/images/{image['id']}/predict"
+        missing = client.post(url)
+        assert missing.status_code == 503 and "MODEL_PATH" in missing.json()["detail"]
+        path.write_bytes(b"incompatible")
+        wrong = client.post(url)
+        assert wrong.status_code == 503 and "SHA-256" in wrong.json()["detail"]
+        (settings["upload_dir"] / image["id"] / "tested.png").unlink()
+        assert client.post(url).status_code == 409
+
+
+def test_ai_source_migrates_legacy_annotations(settings):
+    import sqlite3
+
+    manual = {"id": str(uuid4()), "class_id": 0, "x": 1, "y": 0, "width": 2, "height": 2}
+    with TestClient(create_app(**settings)) as client:
+        image = client.post("/api/images", files={"image": ("pcb.png", image_bytes())}).json()
+        url = f"/api/images/{image['id']}/annotations"
+        assert client.put(url, json={"annotations": [manual]}).is_success
+    with sqlite3.connect(settings["database_url"].removeprefix("sqlite:///")) as db:
+        db.execute("ALTER TABLE annotations DROP COLUMN source")
+    with TestClient(create_app(**settings)) as client:
+        assert client.get(url).json()["annotations"] == [manual]
+        ai = {**manual, "id": str(uuid4()), "source": "ai"}
+        assert client.put(url, json={"annotations": [manual, ai]}).is_success
+        assert client.get(url).json()["annotations"] == [manual, ai]
+
+
 def test_pair_survives_restart(settings):
     tested, reference = image_bytes("JPEG"), image_bytes()
     with TestClient(create_app(**settings)) as client:
