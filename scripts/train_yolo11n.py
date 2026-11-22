@@ -84,21 +84,24 @@ def write_json(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
+def detection_metrics(metrics) -> dict:
+    keys = ("precision", "recall", "ap50", "ap50_95")
+    per_class = {name: None for name in NAMES.values()}
+    for index, class_id in enumerate(metrics.box.ap_class_index):
+        per_class[NAMES[int(class_id)]] = dict(zip(keys, map(float, metrics.box.class_result(index))))
+    return {
+        "overall": dict(zip(("precision", "recall", "map50", "map50_95"),
+                            map(float, metrics.box.mean_results()))),
+        "per_class": per_class,
+    }
+
+
 def validate(model, options: dict, output: Path) -> None:
     if model.task != "detect" or model.names != NAMES:
         raise ValueError("Validation requires a fine-tuned six-class DeepPCB detection checkpoint")
     metrics = model.val(**options, project=str(output.parent), name=output.name,
                         exist_ok=True, split="val")
-    keys = ("precision", "recall", "ap50", "ap50_95")
-    per_class = {name: None for name in NAMES.values()}
-    for index, class_id in enumerate(metrics.box.ap_class_index):
-        per_class[NAMES[int(class_id)]] = dict(zip(keys, map(float, metrics.box.class_result(index))))
-    write_json(output / "metrics.json", {
-        "split": "val",
-        "overall": dict(zip(("precision", "recall", "map50", "map50_95"),
-                            map(float, metrics.box.mean_results()))),
-        "per_class": per_class,
-    })
+    write_json(output / "metrics.json", {"split": "val", **detection_metrics(metrics)})
     # Save an overlay even when the smoke checkpoint produces no detections.
     data = yaml.safe_load(Path(options["data"]).read_text(encoding="utf-8"))
     images = sorted((Path(data["path"]) / data["val"]).glob("*.jpg"))

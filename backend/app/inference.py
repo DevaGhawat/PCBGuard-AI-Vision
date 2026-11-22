@@ -47,8 +47,9 @@ def load_model(path: Path):
 
 
 class Detector:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, confidence: float = 0.25):
         self.path = path
+        self.confidence = confidence
         self.model = None
         self.lock = Lock()
 
@@ -65,7 +66,8 @@ class Detector:
                         raise HTTPException(409, "Stored tested image dimensions changed.")
                     started = perf_counter()
                     result, = self.model.predict(image.convert("RGB"), device="cpu", imgsz=640,
-                                                 conf=0.25, verbose=False, save=False)
+                                                 conf=self.confidence, iou=0.7, max_det=300,
+                                                 verbose=False, save=False)
                     elapsed = (perf_counter() - started) * 1000
             except HTTPException:
                 raise

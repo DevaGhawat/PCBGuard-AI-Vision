@@ -131,6 +131,10 @@ The source license restricts DeepPCB images to research use. Keep images out of 
 
 Run `python -m pip install -r requirements-training.txt` and `python scripts/train_yolo11n.py check` from the repository root. The [Stage 2 training guide](docs/STAGE_2_TRAINING.md) covers pretrained weights, CPU and CUDA smoke commands, full training, validation artifacts, and SRH DataLab transfer.
 
+## Evaluate YOLO11n
+
+Validation selected confidence **0.55** for the proposed official evaluation. The editor uses **0.25** for higher recall during human review. The evaluation guide records the validation results, frozen matching rule, latency measurements and command awaiting review for the 500-image official split. [Model evaluation](docs/MODEL_EVALUATION.md)
+
 ## Planned stack
 
 React + TypeScript + Konva / FastAPI + SQLite / YOLO11n fine-tuned for six DeepPCB categories / OpenCV reference differencing / COCO ZIP export / reproducible evaluation / CPU-default Docker Compose.

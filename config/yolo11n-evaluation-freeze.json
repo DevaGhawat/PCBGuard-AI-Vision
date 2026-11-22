@@ -1,0 +1,24 @@
+{
+  "selected_on": "val",
+  "checkpoint_sha256": "40c370c9958d83e5a3e0d3573bb8541b7dced8eb088ff7b23029e8141b06da35",
+  "manifest_sha256": "3ec871a6ae833f38bede32719901ec986077797092ef0ac30857e0f0e155885e",
+  "confidence": 0.55,
+  "protocol": {
+    "matching": "confidence-descending, same class, highest unmatched IoU",
+    "match_iou": 0.5,
+    "nms_iou": 0.7,
+    "max_det": 300,
+    "imgsz": 640,
+    "ap_conf_floor": 0.001,
+    "ap_batch": 4,
+    "device": "cpu",
+    "seed": 42,
+    "confidence_grid": [
+      0.15,
+      0.25,
+      0.4,
+      0.55
+    ],
+    "selection": "max micro-F1, then recall, then lower cutoff"
+  }
+}

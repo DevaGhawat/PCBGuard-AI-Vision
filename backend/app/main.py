@@ -110,6 +110,7 @@ def metadata(row: StoredImage) -> ImageMetadata:
 def create_app(
     *, database_url: str | None = None, upload_dir: Path | None = None,
     max_upload_bytes: int | None = None,
+    detector: Detector | None = None,
 ) -> FastAPI:
     url = make_url(database_url or os.getenv("DATABASE_URL", "sqlite:///./storage/pcbguard.db"))
     if url.get_backend_name() != "sqlite" or url.database in (None, "", ":memory:"):
@@ -120,7 +121,8 @@ def create_app(
     if limit <= 0:
         raise ValueError("Upload size limit must be positive")
     engine = create_engine(url)
-    detector = Detector(Path(os.getenv("MODEL_PATH", "model_weights/best.pt")))
+    if detector is None:
+        detector = Detector(Path(os.getenv("MODEL_PATH", "model_weights/best.pt")))
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

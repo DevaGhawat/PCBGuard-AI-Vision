@@ -32,11 +32,12 @@
 **Stage 2 acceptance:** Actual live inference â†’ proposal correction â†’ discrepancy flags â†’ save/export works in the app, not a separate script.
 
 ## Stage 3 â€” Evidence and submission
-- [ ] Model test metrics: mAP@50, mAP@50:95, per-class P/R, latency and visible failures.
+- [x] Verify the evaluation tooling on validation, audit all 750 timing observations, and freeze the evaluation cutoff at 0.55. The editor uses 0.25 for higher recall. [Validation evidence and proposed official-test command](docs/MODEL_EVALUATION.md)
+- [ ] After protocol review, run the official 500-image evaluation once and report mAP@50, mAP@50:95, per-class P/R, latency and failure examples.
 - [ ] Human effort: condition A manual, B YOLO, C YOLO+QA, equal reference access, balanced images and event logs.
 - [ ] QA: real missed-defect recovery + false-alert rate; synthetic missing/shifted box robustness as **separate** tests.
 - [ ] Report limitations: artificial defects, near-duplicate/layout risk, single annotator if applicable, licensing.
-- [ ] Reproducible evaluation scripts; model weights provenance; CPU Docker build.
+- [x] Reproducible detector evaluation script, verified checkpoint provenance and CPU Docker build.
 - [ ] Prepare report, demo video, GitHub source, standard exported annotated dataset with images.
 
 **Cut first if behind:** dashboard polish â†’ YOLO11s comparison â†’ augmentation ablation. Never cut upload/edit/save/export, live AI assistance, effort evaluation, or documented reproducibility.
