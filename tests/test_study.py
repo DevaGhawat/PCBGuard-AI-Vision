@@ -203,6 +203,8 @@ def test_frozen_board_balance_and_prior_exposures():
     rows = plan["assignments"]
     keys = [r["original_id"] for r in rows]
     excluded = set(plan["excluded_ids"])
+    assert len(excluded) == 35
+    assert {"group44000__44000096", "group20085__20085161"} <= excluded
     assert excluded == set(EXCLUDED) and not excluded.intersection(keys)
     assert {"group13000__13000022", "group13000__13000028", "group13000__13000135",
             "group13000__13000180", "group77000__77000081", WARMUP_ID} <= excluded

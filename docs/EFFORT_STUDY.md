@@ -1,63 +1,70 @@
 # Manual versus AI-assisted annotation pilot
 
-## Design for review
+## Final allocation
 
 One annotator labels 24 distinct DeepPCB validation images in one fixed sequence. A is manual drawing. B requires one real YOLO11n suggestion request at the deployed confidence of 0.25. Both conditions have the same six classes, original-pixel coordinates, editing tools and defect-free reference view. Each image starts with zero confirmed boxes. The official detector evaluation at 0.55 is final and separate. Human effort and corrected-label quality are pending.
 
-The revised freeze supersedes the allocation at `add4e1b`, before human data collection. Of 150 validation IDs, 117 remain after 33 distinct exclusions. The exclusion list comes from identifiable local development artifacts. It is checked into source so the selection does not depend on access to private reports. [Frozen IDs and pixel checksums](../config/effort-study.json)
+The final freeze supersedes the practice allocation at `7b548bb`. Of 150 validation images, 115 remain eligible after 33 development exclusions and two additional practice exposures. The selector records all 35 exclusions in source. Practice data stays in its original projects. [Frozen IDs and pixel checksums](../config/effort-study.json)
 
 | Prior exposure | Excluded validation IDs (original filename stems) |
 |---|---|
 | Smoke fit mosaics (three batches of eight, including the editor smoke image and the eight standalone smoke overlays) | 00041002, 00041003, 00041005, 00041013, 00041015, 00041030, 00041042, 00041044, 00041045, 00041047, 00041064, 00041066, 00041076, 00041101, 00041110, 00041111, 00041121, 00041126, 00041128, 00041130, 00041136, 00041158, 00041159, 00041162 |
 | Stage 0 labeled review sheets | 00041042, 00041044, 00041045, 00041159, 00041162, 13000169, 13000194, 44000103, 77000081, 92000055 |
 | Five validation failure visualizations | 13000022, 13000028, 13000135, 13000180, 77000081 |
+| Guided manual practice | 44000096 |
+| Opened during AI-assisted practice | 20085161 |
 
-Some IDs occur in multiple artifacts. No model scores enter the allocation. Give each board one A/B pair, then allocate the remaining pairs to the board furthest below its share of the 117 eligible images, subject to enough unused images. Board ties use sorted group ID. With seed 42, draw 25,000 candidate allocations without replacement within each candidate, always using identical board quotas for A and B. Minimize the absolute difference in total defects, then the sum of six absolute class differences, then the largest class difference. Retain the first tie. Shuffle each selected arm with the same RNG and place images in six A-B-B-A blocks.
+Some IDs occur in multiple artifacts. No model scores enter the allocation. Give each board one A/B pair, then allocate the remaining pairs to the board furthest below its share of the 115 eligible images, subject to enough unused images. Board ties use sorted group ID. With seed 42, draw 25,000 candidate allocations without replacement within each candidate, always using identical board quotas for A and B. Minimize the absolute difference in total defects, then the sum of six absolute class differences, then the largest class difference. Retain the first tie. Shuffle each selected arm with the same RNG and place images in six A-B-B-A blocks.
 
 | Board group | Eligible | A | B |
 |---|---:|---:|---:|
 | group00041 | 6 | 1 | 1 |
 | group13000 | 24 | 2 | 2 |
-| group20085 | 44 | 4 | 4 |
-| group44000 | 6 | 1 | 1 |
+| group20085 | 43 | 4 | 4 |
+| group44000 | 5 | 1 | 1 |
 | group50600 | 7 | 1 | 1 |
 | group77000 | 14 | 1 | 1 |
 | group92000 | 16 | 2 | 2 |
 
 | Ground-truth composition | Images | Open | Short | Mousebite | Spur | Copper | Pin-hole | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| A manual | 12 | 14 | 10 | 12 | 14 | 13 | 12 | 75 |
-| B assisted | 12 | 14 | 10 | 13 | 13 | 13 | 12 | 75 |
+| A manual | 12 | 16 | 13 | 14 | 11 | 11 | 13 | 78 |
+| B assisted | 12 | 16 | 14 | 14 | 11 | 11 | 12 | 78 |
 
-Each board has equal representation in A and B. The selected candidate differs by one Mousebite and one Spur between arms.
+Each board has equal representation in A and B. B contains one more Short and one fewer Pin-hole than A.
+
+The verified split-manifest SHA-256 is `3ec871a6ae833f38bede32719901ec986077797092ef0ac30857e0f0e155885e`. The ordered ground-truth label fingerprint is `8710c6beee4e6949e3d3ddba98be87cd6d50b05f9ea387d8a6b1a81d7e85449d`. The final bundle contains only the plan and 49 checksum-verified JPEGs.
 
 The following original filename stems give the review order. The plan includes their board-group prefixes. Read each row left to right, then proceed to the next row.
 
 | Block | A | B | B | A |
 |---|---|---|---|---|
-| 1 | 44000096 | 20085161 | 20085016 | 20085019 |
-| 2 | 00041194 | 44000110 | 20085081 | 92000101 |
-| 3 | 20085090 | 13000125 | 00041187 | 20085095 |
-| 4 | 50600034 | 92000089 | 92000060 | 77000096 |
-| 5 | 13000129 | 77000077 | 20085055 | 92000096 |
-| 6 | 20085144 | 50600031 | 13000085 | 13000072 |
+| 1 | 50600005 | 50600031 | 13000129 | 20085042 |
+| 2 | 77000065 | 20085090 | 00041170 | 92000013 |
+| 3 | 44000110 | 20085144 | 20085196 | 20085172 |
+| 4 | 13000044 | 44000095 | 92000096 | 20085094 |
+| 5 | 00041186 | 20085112 | 13000066 | 20085156 |
+| 6 | 92000063 | 92000021 | 77000083 | 13000187 |
 
-## Run after protocol approval
+## Start the final experiment
 
-Use one workstation, one browser tab, one viewport and the same input device throughout. Keep the private prepared data and verified checkpoint on the host. Use a fresh named Compose project for this pilot and retain its data volume across breaks. From the repository root in PowerShell:
+Use one workstation, one browser tab, one viewport and the same input device throughout. Keep the private prepared data and verified checkpoint on the host. Use the dedicated `pcbguard-final` project. On its first launch Compose creates `pcbguard-final_pcbguard-data`. Use the same project to resume after breaks. The practice projects `pcbguard-pilot` and `pcbguard-pilot2` have their own volumes. From the repository root in PowerShell:
 
 ```powershell
-.venv/training/Scripts/python.exe scripts/select_study.py bundle
-$env:PCBGUARD_PORT = "18082"
-docker compose -p pcbguard-pilot up --build -d --wait
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:18082/api/study/warmup"
+$env:PCBGUARD_STUDY_INPUT_DIR = "./storage/study-inputs-final"
+.venv/training/Scripts/python.exe scripts/select_study.py bundle --output $env:PCBGUARD_STUDY_INPUT_DIR
+if ($LASTEXITCODE -ne 0) { throw "Final study bundle verification failed." }
+$env:PCBGUARD_PORT = "18084"
+docker compose -p pcbguard-final up --build -d --wait
+if ($LASTEXITCODE -ne 0) { throw "Final project startup failed." }
+Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:18084/api/study/warmup"
 ```
 
-The bundle command regenerates and checks the committed assignment, then copies 48 assigned JPEGs, the excluded warm-up tested JPEG and the plan to the private app input directory. The app mounts that directory and the model read-only. Ground-truth files stay outside the application. To reproduce the selection independently, run `python scripts/select_study.py select --plan storage/reproduced-study.json` with a fresh output filename.
+The host bind mount defaults to `./storage/study-inputs` when `PCBGUARD_STUDY_INPUT_DIR` is unset. The commands above use the separate final directory. The bundle command regenerates and checks the committed assignment, then copies 48 assigned JPEGs, the excluded warm-up tested JPEG and the plan to the private app input directory. The app mounts that directory and the model read-only. Ground-truth files stay outside the application. To reproduce the selection independently, run `python scripts/select_study.py select --plan storage/reproduced-study.json` with a fresh output filename.
 
-Before the first timed session, wait for the warm-up response `{"status":"ready"}`. The endpoint verifies the excluded editor smoke image `group00041__00041002` against the frozen checksum, runs the deployed detector once, and discards its predictions. It creates no upload, session or timer event. Use the same single-process backend throughout. Repeat the command after any backend restart, outside active annotation. A cold backend refuses to start or resume B or serve a timed suggestion. If an old bundle is present, preserve it separately and prepare this revision in a fresh input directory.
+Before the first timed session, wait for the warm-up response `{"status":"ready"}`. The endpoint verifies the excluded editor smoke image `group00041__00041002` against the frozen checksum, runs the deployed detector once, and discards its predictions. It creates no upload, session or timer event. Use the same single-process backend throughout. Repeat the command after any backend restart, outside active annotation. A cold backend refuses to start or resume B or serve a timed suggestion.
 
-1. Open `http://127.0.0.1:18082/?study=1`. Read these instructions before beginning. Use the supplied reference to identify every visible defect and draw one tight box per defect, choosing Open, Short, Mousebite, Spur, Copper or Pin-hole. Use the same standard of completeness in both conditions. Avoid label files, overlays, prior predictions, other tabs and assistance.
+1. Open `http://127.0.0.1:18084/?study=1`. Read these instructions before beginning. Use the supplied reference to identify every visible defect and draw one tight box per defect, choosing Open, Short, Mousebite, Spur, Copper or Pin-hole. Use the same standard of completeness in both conditions. Avoid label files, overlays, prior predictions, other tabs and assistance.
 2. Choose **Prepare image pair**. Both images load behind a hidden workspace. Choose **Start annotation** when ready. Preparation and between-image breaks occur outside the timer.
 3. In A, draw and classify all boxes manually. In B, choose **Suggest defects**, explicitly reject unsuitable proposals, accept useful ones, correct their geometry or class, and add missed defects manually. Resolve all pending proposals before finishing. A successful zero-proposal inference permits manual completion. Timed suggestion requests reuse the warmed detector. The active clock continues while the annotator waits for suggestions.
 4. Choose **Pause** before a break, refresh or closing the tab. Wait for **Resume annotation**. On return, resume the existing draft. A network error calls for reloading and checking the last recorded edit. If **Recover interrupted session** appears, use it and continue. Record any exceptional circumstances privately for the report.
@@ -76,9 +83,9 @@ Counts describe performed operations even if subsequently undone. The report sep
 After the final confirmation and COCO download, stop the study app to obtain a consistent SQLite copy. Use a fresh report directory. The existing evaluation environment can run the analysis. A separate Python 3.11 environment can install the offline analysis and test dependencies with `python -m pip install -r requirements-dev.txt`.
 
 ```powershell
-docker compose -p pcbguard-pilot stop
-docker compose -p pcbguard-pilot cp backend:/data/pcbguard.db storage/pilot-final.db
-.venv/training/Scripts/python.exe scripts/analyze_study.py --database storage/pilot-final.db --output reports/effort-pilot
+docker compose -p pcbguard-final stop
+docker compose -p pcbguard-final cp backend:/data/pcbguard.db storage/pcbguard-final.db
+.venv/training/Scripts/python.exe scripts/analyze_study.py --database storage/pcbguard-final.db --output reports/effort-final
 ```
 
 The script opens SQLite read-only, verifies the manifest and scoring-label fingerprints, and scores only completed images. Within each image, process final boxes in saved order, each with equal weight. Match the unused same-class ground truth with the highest IoU at or above 0.50, breaking ties by label-file order. Each label can match once. Extra boxes are FP and unmatched labels are FN. Pool TP/FP/FN for condition-level micro precision, recall and F1. Undefined ratios are JSON null.
@@ -99,5 +106,5 @@ npm run build --prefix frontend
 $env:PATH = (Resolve-Path .venv/training/Scripts).Path + ';' + $env:PATH
 $env:PCBGUARD_REAL_AI = "1"
 npm run test:e2e --prefix frontend -- --workers=1
-docker compose -p pcbguard-pilot config --quiet
+docker compose -p pcbguard-final config --quiet
 ```

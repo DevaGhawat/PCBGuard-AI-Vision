@@ -13,7 +13,7 @@ DATA = ROOT / "data/processed/deeppcb"
 PLAN = ROOT / "config/effort-study.json"
 
 WARMUP_ID = "group00041__00041002"
-# Frozen from the local smoke mosaics, Stage 0 review sheets and validation failure overlays.
+# Frozen from development visualizations and the two images viewed during human practice.
 EXCLUDED = (
     "group00041__00041002",
     "group00041__00041003",
@@ -45,6 +45,8 @@ EXCLUDED = (
     "group13000__13000169",
     "group13000__13000180",
     "group13000__13000194",
+    "group20085__20085161",
+    "group44000__44000096",
     "group44000__44000103",
     "group77000__77000081",
     "group92000__92000055",
