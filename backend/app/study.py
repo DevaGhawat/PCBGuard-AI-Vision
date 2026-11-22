@@ -71,6 +71,32 @@ def state(db, trial):
 def study_router(engine, storage, inputs: Path, detector):
     router = APIRouter(prefix="/api/study")
 
+    warmed = False
+
+    @router.post("/warmup")
+    def warmup():
+        nonlocal warmed
+        if not warmed:
+            try:
+                plan = json.loads((inputs / "plan.json").read_text())
+                sample = plan["warmup"]
+                key = sample["original_id"]
+                checksum = sample["tested_sha256"]
+                if (not re.fullmatch(r"[a-zA-Z0-9_]+", key) or key not in plan["excluded_ids"] or
+                    any(r["original_id"] == key or checksum in (r["tested_sha256"], r["reference_sha256"])
+                        for r in plan["assignments"])):
+                    raise ValueError("Warm-up must be excluded from both conditions")
+                path = inputs / f"{key}-tested.jpg"
+                if hashlib.sha256(path.read_bytes()).hexdigest() != checksum:
+                    raise ValueError("Warm-up checksum mismatch")
+                with Image.open(path) as image:
+                    width, height = image.size
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                raise HTTPException(409, "Verify the excluded warm-up image and regenerate the study bundle.") from exc
+            detector.predict(uuid4(), path, width, height)
+            warmed = True
+        return {"status": "ready"}
+
     def next_assignment(db):
         try:
             rows = json.loads((inputs / "plan.json").read_text())["assignments"]
@@ -172,6 +198,8 @@ def study_router(engine, storage, inputs: Path, detector):
                 raise HTTPException(422, "Invalid event arguments.")
             if kind in ("suggest", "accept", "reject") and trial.condition != "B":
                 raise HTTPException(403, "Manual condition disables AI.")
+            if trial.condition == "B" and kind in ("start", "resume", "recover", "suggest") and not warmed:
+                raise HTTPException(409, "Warm up the study detector before starting or resuming AI assistance.")
             credit = 0
             if kind in ("start", "resume", "recover"):
                 expected = {"start": "ready", "resume": "paused", "recover": "running"}[kind]

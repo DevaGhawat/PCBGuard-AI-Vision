@@ -22,8 +22,8 @@ test("timed study locks manual AI, resumes recorded edits and confirms both cond
       let pixels = jpeg;
       if (condition === "B" && process.env.PCBGUARD_REAL_AI === "1") {
         const directory = role === "tested" ? "images" : "references";
-        // The ordinary editor smoke image was explicitly excluded from the human pilot.
-        const file = "../../data/processed/deeppcb/" + directory + "/val/group00041__00041002.jpg";
+        // Another excluded smoke overlay keeps the warm-up pixels distinct.
+        const file = "../../data/processed/deeppcb/" + directory + "/val/group00041__00041003.jpg";
         pixels = await readFile(fileURLToPath(new URL(file, import.meta.url)));
       }
       await writeFile(join(dir,original_id+"-"+role+".jpg"),pixels);
@@ -31,7 +31,17 @@ test("timed study locks manual AI, resumes recorded edits and confirms both cond
     }
     assignments.push({original_id,condition,...hashes});
   }
-  await writeFile(join(dir,"plan.json"),JSON.stringify({assignments}));
+  const warmupId = "group00041__00041002";
+  if (process.env.PCBGUARD_REAL_AI === "1") {
+    const file = "../../data/processed/deeppcb/images/val/" + warmupId + ".jpg";
+    const pixels = await readFile(fileURLToPath(new URL(file, import.meta.url)));
+    await writeFile(join(dir,warmupId+"-tested.jpg"),pixels);
+    const warmup = {original_id:warmupId, tested_sha256:createHash("sha256").update(pixels).digest("hex")};
+    await writeFile(join(dir,"plan.json"),JSON.stringify({assignments,warmup,excluded_ids:[warmupId]}));
+    expect(await (await request.post("/api/study/warmup")).json()).toEqual({status:"ready"});
+  } else {
+    await writeFile(join(dir,"plan.json"),JSON.stringify({assignments}));
+  }
   await page.goto("/?study=1");
   const button = (name: string) => page.getByRole("button",{name,exact:true});
   await button("Prepare image pair").click();
@@ -68,27 +78,36 @@ test("timed study locks manual AI, resumes recorded edits and confirms both cond
   expect((await (await request.get("/api/images/"+trial.image.id+"/annotations")).json()).annotations).toHaveLength(1);
   await button("Prepare image pair").click();
   await button("Start annotation").click();
-  await expect(button("Suggest defects")).toBeEnabled();
-  await expect(button("Confirm final annotations")).toBeDisabled();
-  if (process.env.PCBGUARD_REAL_AI === "1") {
-    const prediction = page.waitForResponse(r => r.url().endsWith("/events") && r.request().postDataJSON()?.kind === "suggest");
-    await button("Suggest defects").click();
-    const response = await prediction;
-    expect(response.status()).toBe(200);
-    const proposals = (await response.json()).predictions;
-    expect(proposals.length).toBeGreaterThan(1);
-    await button("Accept & edit").first().click();
-    const corrected = (proposals[0].class_id + 1) % 6;
-    await page.getByLabel("Selected box class").selectOption(String(corrected));
-    for (const _ of proposals.slice(1)) await button("Reject").first().click();
-    const reviewed = (await next()).session;
-    expect(reviewed.history.present[0]).toMatchObject({class_id:corrected,source:"ai"});
-    expect(reviewed.rejected).toHaveLength(proposals.length-1);
-  } else {
-    await button("Pause").click();
-    await expect(button("Resume annotation")).toBeEnabled();
+  if (process.env.PCBGUARD_REAL_AI !== "1") {
+    await expect(page.getByRole("alert")).toContainText("Warm up the study detector");
     return;
   }
+  await expect(button("Suggest defects")).toBeEnabled();
+  await expect(button("Confirm final annotations")).toBeDisabled();
+  await page.route("**/events", async route => {
+    if (route.request().postDataJSON().kind !== "suggest") return route.continue();
+    const response = await route.fetch();
+    await new Promise(resolve => setTimeout(resolve, 350));
+    await route.fulfill({response});
+  });
+  const prediction = page.waitForResponse(r => r.url().endsWith("/events") && r.request().postDataJSON()?.kind === "suggest");
+  await button("Suggest defects").click();
+  const response = await prediction;
+  expect(response.status()).toBe(200);
+  const atRequest = await response.json();
+  const proposals = atRequest.predictions;
+  expect(proposals.length).toBeGreaterThan(1);
+  const accept = page.waitForResponse(r => r.url().endsWith("/events") && r.request().postDataJSON()?.kind === "accept");
+  await button("Accept & edit").first().click();
+  const accepted = await (await accept).json();
+  expect(accepted.active_ms - atRequest.active_ms).toBeGreaterThanOrEqual(350);
+  expect(accepted.uncertain).toBe(false);
+  const corrected = (proposals[0].class_id + 1) % 6;
+  await page.getByLabel("Selected box class").selectOption(String(corrected));
+  for (const _ of proposals.slice(1)) await button("Reject").first().click();
+  const reviewed = (await next()).session;
+  expect(reviewed.history.present[0]).toMatchObject({class_id:corrected,source:"ai"});
+  expect(reviewed.rejected).toHaveLength(proposals.length-1);
   await button("Confirm final annotations").click();
   await button("Next assignment").click();
   await expect(page.getByText("No pending assignment.")).toBeVisible();

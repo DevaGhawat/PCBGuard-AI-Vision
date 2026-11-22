@@ -14,7 +14,7 @@ from backend.app.inference import Prediction, PredictionSet
 from backend.app.main import create_app
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from analyze_study import analyze
-from select_study import label_digest
+from select_study import EXCLUDED, WARMUP_ID, digest, label_digest
 
 
 @pytest.fixture
@@ -36,6 +36,9 @@ def pilot(tmp_path):
         (tmp_path/f"labels/val/{key}.txt").write_text("0 0.25 0.25 0.5 0.5\n")
     (tmp_path/"split_manifest.csv").write_bytes(manifest.encode())
     plan = dict(split="val", assignments=rows, manifest_sha256=hashlib.sha256(manifest.encode()).hexdigest())
+    warmup = tmp_path / f"{WARMUP_ID}-tested.jpg"
+    Image.new("RGB", (20,20), "white").save(warmup)
+    plan.update(excluded_ids=[WARMUP_ID], warmup=dict(original_id=WARMUP_ID, tested_sha256=digest(warmup)))
     plan["labels_sha256"] = label_digest(tmp_path, rows)
     (tmp_path/"plan.json").write_text(json.dumps(plan))
     detector = Mock(confidence=.25)
@@ -103,7 +106,15 @@ def test_review_coco_and_offline_quality(pilot,tmp_path,monkeypatch):
     s = event(c,s,"draw",box=dict(id=str(uuid4()),class_id=0,x=0,y=0,width=5,height=10))
     event(c,s,"complete",elapsed=10)
     assert report()["relative_time_savings_percent"] is None
-    s = event(c,c.post("/api/study/open/fixtureB").json(),"start")
+    ready = c.post("/api/study/open/fixtureB").json()
+    event(c,ready,"start",expected=409)
+    assert c.post("/api/study/warmup").json() == {"status":"ready"}
+    assert c.post("/api/study/warmup").json() == {"status":"ready"}
+    detector.predict.assert_called_once()
+    assert detector.predict.call_args.args[1] == tmp_path / f"{WARMUP_ID}-tested.jpg"
+    assert c.get("/api/study/next").json()["session"] == ready
+    detector.predict.reset_mock()
+    s = event(c,ready,"start")
     event(c,s,"complete",expected=409)
     event(c,s,"accept",target=str(uuid4()),expected=409)
     s = event(c,s,"suggest")
@@ -141,10 +152,10 @@ def test_reproducible_pixels_only_selection(tmp_path, monkeypatch):
     data = tmp_path/"data"
     for dirname in ("labels","images","references"):
         (data/dirname/"val").mkdir(parents=True)
-    ids = ["group00041__00041002"] + [f"synthetic_{i}" for i in range(149)]
-    manifest = ["id,split,source_split", "unused_test_image,test,test"]
+    ids = list(EXCLUDED) + [f"synthetic{i%7}__{i}" for i in range(150-len(EXCLUDED))]
+    manifest = ["id,group,split,source_split", "unused_test_image,unused,test,test"]
     for i,key in enumerate(ids):
-        manifest.append(f"{key},val,trainval")
+        manifest.append(f"{key},{key.split('__')[0]},val,trainval")
         (data/f"labels/val/{key}.txt").write_text(f"{i%6} 0.5 0.5 0.5 0.5\n")
         for directory in ("images","references"):
             (data/directory/"val"/f"{key}.jpg").write_bytes(f"{directory}_{key}".encode())
@@ -155,11 +166,51 @@ def test_reproducible_pixels_only_selection(tmp_path, monkeypatch):
     assert "".join(row["condition"] for row in assignments) == "ABBA"*6
     assert len({row["original_id"] for row in assignments}) == 24
     assert all(row["original_id"].startswith("synthetic") for row in assignments)
+    from collections import Counter
+    boards = [Counter(r["original_id"].split("__")[0] for r in assignments if r["condition"] == arm) for arm in "AB"]
+    assert len(boards[0]) == 7 and boards[0] == boards[1]
+    assert set(plan["excluded_ids"]) == set(EXCLUDED)
+    assert plan["warmup"] == dict(original_id=WARMUP_ID, tested_sha256=digest(data/f"images/val/{WARMUP_ID}.jpg"))
     path = tmp_path/"plan.json"
     path.write_text(json.dumps(plan))
     bundle = tmp_path/"pixels"
     monkeypatch.setattr(sys, "argv", ["select_study", "bundle", "--plan", str(path),
                                       "--data",str(data),"--output",str(bundle)])
     main()
-    assert {p.name for p in bundle.iterdir()} == {"plan.json"} | {
+    assert {p.name for p in bundle.iterdir()} == {"plan.json",f"{WARMUP_ID}-tested.jpg"} | {
         f"{r['original_id']}-{role}.jpg" for r in assignments for role in ("tested","reference")}
+
+def test_warmup_is_private_and_outside_sessions(pilot, tmp_path):
+    c, detector, plan = pilot
+    path = tmp_path/"plan.json"
+    for change in (dict(tested_sha256="wrong"), dict(original_id="fixtureA"),
+                   dict(tested_sha256=plan["assignments"][0]["tested_sha256"])):
+        path.write_text(json.dumps(dict(plan, warmup=dict(plan["warmup"], **change))))
+        assert c.post("/api/study/warmup").status_code == 409
+    detector.predict.assert_not_called()
+    path.write_text(json.dumps(plan))
+    assert c.post("/api/study/warmup").json() == {"status":"ready"}
+    assert c.get("/api/images").json() == []
+    assert c.get("/api/study/next").json()["session"] is None
+    with sqlite3.connect(tmp_path/"study.db") as db:
+        assert db.execute("SELECT COUNT(*) FROM study_events").fetchone()[0] == 0
+
+def test_frozen_board_balance_and_prior_exposures():
+    from collections import Counter
+    from select_study import PLAN
+
+    plan = json.loads(PLAN.read_text())
+    rows = plan["assignments"]
+    keys = [r["original_id"] for r in rows]
+    excluded = set(plan["excluded_ids"])
+    assert excluded == set(EXCLUDED) and not excluded.intersection(keys)
+    assert {"group13000__13000022", "group13000__13000028", "group13000__13000135",
+            "group13000__13000180", "group77000__77000081", WARMUP_ID} <= excluded
+    assert plan["seed"] == 42 and len(set(keys)) == 24
+    assert "".join(r["condition"] for r in rows) == "ABBA"*6
+    expected = {"group00041":1, "group13000":2, "group20085":4, "group44000":1,
+                "group50600":1, "group77000":1, "group92000":2}
+    for arm in "AB":
+        assert Counter(r["original_id"].split("__")[0] for r in rows if r["condition"] == arm) == expected
+    hashes = {r[k] for r in rows for k in ("tested_sha256", "reference_sha256")}
+    assert len(hashes) == 48 and plan["warmup"]["tested_sha256"] not in hashes

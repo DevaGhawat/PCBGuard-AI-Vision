@@ -36,6 +36,7 @@
 - [x] Verify the evaluation tooling on validation, audit all 750 timing observations, and freeze the evaluation cutoff at 0.55. The editor uses 0.25 for higher recall. [Evaluation evidence and run provenance](docs/MODEL_EVALUATION.md)
 - [x] Complete the frozen official detector evaluation on 500 images and 3,140 defects. mAP@50 was 0.973245 and mAP@50:95 was 0.763741.
 - [x] Implement the A/B single-annotator pilot, frozen 12/12 validation assignment, SQLite event logging, active timing, offline scoring and synthetic-session tests. [Study protocol](docs/EFFORT_STUDY.md)
+- [x] Revise the frozen allocation before collection, matching all seven board groups across arms and excluding 33 previously visualized validation images. Verify untimed detector warm-up and timed AI waiting.
 - [ ] Review the pilot protocol, collect real annotations and report time savings alongside corrected-label quality.
 - [ ] Consider a separate YOLO+QA condition after QA validation.
 - [ ] QA: real missed-defect recovery + false-alert rate; synthetic missing/shifted box robustness as **separate** tests.

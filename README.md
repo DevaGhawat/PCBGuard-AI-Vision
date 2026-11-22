@@ -137,7 +137,7 @@ The final official test covered 500 images. YOLO11n achieved mAP@50 of 0.973245 
 
 ## Annotation effort pilot
 
-The study workspace at `/?study=1` records timed manual and AI-assisted annotation in SQLite. Twelve distinct validation images per condition are assigned in advance. The protocol includes setup, the complete order, interruption handling, COCO export and offline quality scoring. Human measurement awaits review. [Study procedure and analysis](docs/EFFORT_STUDY.md)
+The study workspace at `/?study=1` records timed manual and AI-assisted annotation in SQLite. Each condition has 12 distinct validation images with matching board-group counts. Warm the detector with the excluded smoke image before timing begins. The protocol includes setup, the complete order, interruption handling, COCO export and offline quality scoring. Human measurement awaits review. [Study procedure and analysis](docs/EFFORT_STUDY.md)
 
 ## Planned stack
 
