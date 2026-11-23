@@ -11,6 +11,26 @@ export type Prediction = Box & { confidence: number };
 export type Point = { x: number; y: number };
 export type View = Point & { scale: number };
 export type Size = { width: number; height: number };
+export function inspectionView(box: Box, viewport: Size): View {
+  // Leave one box width/height of surrounding board visible across each axis.
+  const scale = Math.min(8, viewport.width / (2 * box.width), viewport.height / (2 * box.height));
+  return {
+    scale,
+    x: viewport.width / 2 - (box.x + box.width / 2) * scale,
+    y: viewport.height / 2 - (box.y + box.height / 2) * scale,
+  };
+}
+
+export function duplicateGroups(boxes: Box[]): number[][] {
+  const groups = new Map<string, number[]>();
+  boxes.forEach((box, index) => {
+    const key = [box.class_id, box.x, box.y, box.width, box.height].join(",");
+    const group = groups.get(key);
+    if (group) group.push(index);
+    else groups.set(key, [index]);
+  });
+  return Array.from(groups.values()).filter(group => group.length > 1);
+}
 export const classes = [
   "Open",
   "Short",

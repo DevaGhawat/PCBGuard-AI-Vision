@@ -214,6 +214,23 @@ footer {
   font-size: 12px;
   line-height: 1.8;
 }
+.extent-guide {
+  padding: 8px 14px;
+  display: grid;
+  grid-template-columns: 1fr 26ch;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.extent-guide strong {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.duplicate-warning {
+  padding: 8px;
+  border-left: 3px solid #bd8525;
+  background: #fff7df;
+}
 .error {
   margin: 0;
   padding: 14px;

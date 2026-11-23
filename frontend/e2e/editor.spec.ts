@@ -1,4 +1,57 @@
 import { test, expect } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+test("review duplicate extents without changing or blocking saved annotations", async ({ page }) => {
+  await page.goto("/");
+  const fixture = fileURLToPath(new URL("../../tests/fixtures/examiner-board.png", import.meta.url));
+  await page.locator("input[name=image]").setInputFiles(fixture);
+  const uploaded = page.waitForResponse(r => r.url().endsWith("/api/images") && r.status() === 201);
+  await page.getByRole("button", { name: "Open image pair" }).click();
+  const image = await (await uploaded).json();
+  await expect(page.getByRole("status")).toContainText("Ready to annotate");
+  await expect(page.locator(".extent-guide")).toContainText("entire visible defect");
+  const canvas = (await page.locator(".canvas").boundingBox())!;
+  for (let i = 0; i < 2; i++) {
+    await page.mouse.move(canvas.x + 120, canvas.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(canvas.x + 140, canvas.y + 145);
+    await page.mouse.up();
+  }
+  const boxes = page.locator(".annotation");
+  const warning = page.locator(".duplicate-warning");
+  await expect(warning).toContainText("Boxes 1, 2 have the same class and identical bounds");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".local")).toHaveText("No unsaved changes");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download COCO ZIP" }).click();
+  const archive = await (await download).path();
+  const coco = JSON.parse(execFileSync("python", ["-c",
+    "import sys,zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read('annotations.json'))",
+    archive!], { encoding: "utf8" }));
+  const exportedImage = coco.images.find((item: { file_name: string }) => item.file_name.startsWith("images/" + image.id));
+  const exported = coco.annotations.filter((item: { image_id: number }) => item.image_id === exportedImage.id);
+  expect(exported).toHaveLength(2);
+  expect(exported[0].bbox).toEqual(exported[1].bbox);
+  await page.getByRole("button", { name: "Dismiss duplicate warning" }).click();
+  await expect(warning).toHaveCount(0);
+  await boxes.last().click();
+  await boxes.last().press("ArrowUp");
+  await expect(boxes.first()).toBeFocused();
+  await expect(boxes.first()).toHaveAttribute("aria-pressed", "true");
+  await boxes.first().press("ArrowDown");
+  await expect(boxes.last()).toBeFocused();
+  await page.getByLabel("Class for new boxes").press("ArrowDown");
+  await expect(boxes.last()).toHaveAttribute("aria-pressed", "true");
+  await expect(boxes.last()).toContainText("Open");
+  await page.getByRole("button", { name: "Inspect selected box" }).click();
+  await expect(page.locator(".toolbar span")).toHaveText("800%");
+  await expect(page.locator(".local")).toHaveText("No unsaved changes");
+  await page.getByRole("button", { name: "Reload", exact: true }).click();
+  await expect(boxes).toHaveCount(2);
+  await expect(page.locator(".local")).toHaveText("No unsaved changes");
+});
+
 test("upload pair, draw, zoom, move, resize, classify, undo and delete", async ({
   page,
 }) => {
@@ -27,6 +80,7 @@ test("upload pair, draw, zoom, move, resize, classify, undo and delete", async (
   await page.mouse.move(bounds.x + 120, bounds.y + 120);
   await page.mouse.down();
   await page.mouse.move(bounds.x + 200, bounds.y + 180);
+  await expect(page.locator(".extent-guide")).toContainText("Drawing ·");
   await page.mouse.up();
   await expect(page.locator(".annotation")).toHaveCount(1);
   const coordinates = await page.locator(".coordinates").innerText();
@@ -63,7 +117,10 @@ test("upload pair, draw, zoom, move, resize, classify, undo and delete", async (
   await page.mouse.move(corner.x, corner.y);
   await page.mouse.down();
   await page.mouse.move(corner.x + 20, corner.y + 15, { steps: 5 });
+  await expect(page.locator(".extent-guide")).toContainText("Resizing ·");
+  const resizedExtent = await page.locator(".extent-guide strong").innerText();
   await page.mouse.up();
+  await expect(page.locator(".extent-guide strong")).toHaveText(resizedExtent.replace("Resizing", "Selected"));
   await expect(page.locator(".coordinates")).not.toHaveText(moved, {
     useInnerText: true,
   });

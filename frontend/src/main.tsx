@@ -14,10 +14,13 @@ import {
   Box,
   Prediction,
   Point,
+  Size,
   View,
   classes,
   colors,
   imagePoint,
+  inspectionView,
+  duplicateGroups,
   drawnBox,
   validBox,
   emptyHistory,
@@ -27,6 +30,16 @@ import {
 } from "./annotations";
 import "./style.css";
 import { Metadata, studyMode, useStudy } from "./study";
+
+function DuplicateWarning({ numbers }: { numbers: number[] }) {
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+  return <p className="duplicate-warning">
+    Boxes {numbers.join(", ")} have the same class and identical bounds.
+    {" "}<button onClick={() => setDismissed(true)}>Dismiss duplicate warning</button>
+  </p>;
+}
+
 function App() {
   const study = useStudy();
   const trial = study.session;
@@ -51,6 +64,7 @@ function App() {
   const [view, setView] = useState<View>({ x: 20, y: 20, scale: 1 });
   const [size, setSize] = useState({ width: 700, height: 600 });
   const [draft, setDraft] = useState<Box | null>(null);
+  const [resizing, setResizing] = useState<Size | null>(null);
   const [status, setStatus] = useState("Upload a PCB image to begin");
   const [editorBusy, setBusy] = useState(false);
   const busy = editorBusy || study.busy;
@@ -62,6 +76,7 @@ function App() {
   const start = useRef<Point | null>(null);
   const pan = useRef<{ pointer: Point; view: View } | null>(null);
   const selectedBox = history.present.find((b) => b.id === selected);
+  const extent = resizing ?? draft ?? selectedBox;
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
       setSize({
@@ -432,6 +447,16 @@ function App() {
                 className={
                   selected === box.id ? "chosen annotation" : "annotation"
                 }
+                aria-pressed={studyMode ? undefined : selected === box.id}
+                aria-keyshortcuts={studyMode ? undefined : "ArrowUp ArrowDown"}
+                onKeyDown={studyMode ? undefined : (event) => {
+                  if (busy || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                  const next = event.key === "ArrowDown" ? i + 1 : event.key === "ArrowUp" ? i - 1 : null;
+                  if (next === null) return;
+                  event.preventDefault();
+                  const button = event.currentTarget.parentElement?.children[next];
+                  if (button instanceof HTMLButtonElement) { button.focus(); button.click(); }
+                }}
                 onClick={() => {
                   setSelected(box.id);
                   setMode("select");
@@ -446,6 +471,11 @@ function App() {
               </button>
             ))}
           </div>
+          {!studyMode && history.present.length > 1 && <small>Focus a box in the list and use ↑ or ↓ to review.</small>}
+          {!studyMode && duplicateGroups(history.present).map(group => (
+            <DuplicateWarning key={group.map(i => history.present[i].id).join(",")}
+              numbers={group.map(i => i + 1)} />
+          ))}
           {selectedBox && (
             <section>
               <label>
@@ -469,6 +499,10 @@ function App() {
                 {selectedBox.width.toFixed(1)} × {selectedBox.height.toFixed(1)}{" "}
                 px
               </p>
+              {!studyMode && <button onClick={() => {
+                setMode("select");
+                setView(inspectionView(selectedBox, size));
+              }}>Inspect selected box</button>}
               <button
                 onClick={() => {
                   if (studyMode && selected) study.event("delete", {target: selected});
@@ -536,6 +570,10 @@ function App() {
               </button>
             </div>
           </div>
+          {!studyMode && <div className="extent-guide">
+            <span>Enclose the entire visible defect, including its outer edges.</span>
+            {extent && <strong>{resizing ? "Resizing" : draft ? "Drawing" : "Selected"} · {extent.width.toFixed(1)} × {extent.height.toFixed(1)} px</strong>}
+          </div>}
           <div className="canvas" ref={host}>
             {!bitmap && (
               <div className="empty">
@@ -598,12 +636,16 @@ function App() {
                     key={box.id}
                     {...box}
                     stroke={colors[box.class_id]}
-                    strokeWidth={2 / view.scale}
+                    strokeWidth={(!studyMode && box.id === selected && mode !== "select" ? 3 : 2) / view.scale}
                     fill={colors[box.class_id] + "18"}
                     draggable={mode === "select"}
                     listening={mode === "select"}
                     onClick={() => setSelected(box.id)}
                     onDragStart={() => setSelected(box.id)}
+                    onTransform={studyMode ? undefined : (e) => {
+                      const node = e.target;
+                      setResizing({ width: node.width() * node.scaleX(), height: node.height() * node.scaleY() });
+                    }}
                     onDragEnd={(e) => {
                       const node = e.target;
                       const x = Math.max(
@@ -618,6 +660,7 @@ function App() {
                       update({ ...box, x, y });
                     }}
                     onTransformEnd={(e) => {
+                      if (!studyMode) setResizing(null);
                       const node = e.target;
                       const next = {
                         ...box,
@@ -648,6 +691,7 @@ function App() {
                 )}
                 <Transformer
                   ref={transformer}
+                  ignoreStroke={!studyMode}
                   rotateEnabled={false}
                   flipEnabled={false}
                   keepRatio={false}

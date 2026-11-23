@@ -3,6 +3,8 @@ import {
   imagePoint,
   drawnBox,
   validBox,
+  duplicateGroups,
+  inspectionView,
   emptyHistory,
   commit,
   undo,
@@ -11,6 +13,30 @@ import {
 } from "./annotations";
 const size = { width: 640, height: 640 };
 const box: Box = { id: "a", class_id: 0, x: 120, y: 85, width: 42, height: 35 };
+describe("annotation review", () => {
+  it("groups only equal classes and exact original-pixel bounds, including accepted AI boxes", () => {
+    const tiny = { ...box, width: 1, height: 1 };
+    expect(validBox(tiny, size)).toBe(true);
+    expect(duplicateGroups([tiny])).toEqual([]);
+    expect(duplicateGroups([
+      tiny, { ...tiny, id: "b", class_id: 1 }, { ...tiny, id: "c", x: tiny.x + 0.01 },
+      { ...tiny, id: "d", source: "ai" }, { ...tiny, id: "e" },
+      { ...tiny, id: "f", class_id: 1 },
+    ])).toEqual([[0, 3, 4], [1, 5]]);
+  });
+  it("centers inspection on the box, caps zoom and leaves the surrounding board visible", () => {
+    for (const target of [box, { ...box, width: 1, height: 1 }, { ...box, width: 500 }]) {
+      const viewport = { width: 600, height: 400 };
+      const view = inspectionView(target, viewport);
+      const center = imagePoint({ x: 300, y: 200 }, view);
+      expect(center.x).toBeCloseTo(target.x + target.width / 2, 10);
+      expect(center.y).toBeCloseTo(target.y + target.height / 2, 10);
+      expect(view.scale).toBeLessThanOrEqual(8);
+      expect(target.width * view.scale).toBeLessThanOrEqual(300);
+      expect(target.height * view.scale).toBeLessThanOrEqual(200);
+    }
+  });
+});
 describe("original image coordinates", () => {
   it("inverts zoom and pan across viewport sizes", () => {
     for (const scale of [0.5, 500 / 640, 1, 2.5]) {

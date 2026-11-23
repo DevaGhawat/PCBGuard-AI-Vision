@@ -48,6 +48,8 @@ test("timed study locks manual AI, resumes recorded edits and confirms both cond
   await expect(page.locator(".canvas")).toBeHidden();
   await button("Start annotation").click();
   await expect(page.locator(".canvas")).toBeVisible();
+  await expect(page.locator(".extent-guide, .duplicate-warning")).toHaveCount(0);
+  await expect(button("Inspect selected box")).toHaveCount(0);
   await expect(button("Suggest defects")).toHaveCount(0);
   const next = async () => (await request.get("/api/study/next")).json();
   const trial = (await next()).session;

@@ -29,6 +29,7 @@
 - [x] Live CPU prediction and human review via `POST /api/images/{id}/predict`. A Chromium workflow uploaded a validation image, received seven suggestions, rejected one, corrected another, saved, reloaded and checked the exported COCO box. All five browser workflows passed locally and through Compose. The Python suite passed 23 tests and the frontend passed five unit tests, TypeScript and the production build.
 - [ ] OpenCV paired diff candidates and QA matching against current annotations with both `possible_missing_defect` and `possible_boundary_error`.
 - [x] Persist manual and AI-assisted study timing, edits and accept/reject actions.
+- [x] Add ordinary-editor extent guidance, live pixel dimensions, selected-box inspection and exact-duplicate review following the completed study diagnostic.
 - [ ] Record QA warning reviews when QA is implemented.
 
 **Stage 2 acceptance:** Actual live inference â†’ proposal correction â†’ discrepancy flags â†’ save/export works in the app, not a separate script.

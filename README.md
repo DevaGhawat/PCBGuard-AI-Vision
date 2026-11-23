@@ -41,6 +41,10 @@ Open http://127.0.0.1:5173. Vite proxies `/api` requests to port 8000. Use Node 
 
 Upload a tested JPEG/PNG and optional reference. Choose a class and drag in Draw mode. Select mode supports moving boxes and resizing with corner handles. The annotation list selects boxes for class changes or deletion. Undo/Redo cover annotation edits. Pan mode moves the view, and zoom and Fit affect only display transforms. Coordinates remain original-image pixels. Resizes outside the image are rejected and moves are bounded.
 
+In the ordinary editor, enclose the entire visible defect and check its outer edges against the reference when available. The canvas shows the width and height in original pixels while you draw or resize. **Inspect selected box** centers the box with its surroundings and activates the resize handles. **Fit** restores the full image. With focus on an annotation-list button, use ↑ or ↓ to review adjacent boxes.
+
+Boxes with exactly the same class and bounds get a dismissible duplicate warning. Both records remain available to save and export. Small boxes and partial overlaps alone do not trigger it. These aids address the extent mismatch seen in the completed study. Their effect on annotation quality requires a new prospective evaluation. [Study diagnostic](docs/STUDY_QUALITY_DIAGNOSTIC.md)
+
 Use Save to persist all annotations for the current image. Reload restores the last saved version. The previously uploaded images selector reopens images after browser refresh or backend restart. Unsaved edits trigger discard confirmation on reload or image replacement and a browser warning on refresh/close.
 
 Choose **Suggest defects** for the current tested image. Numbered dashed boxes correspond to the AI suggestions list with class and confidence. **Accept & edit** selects a suggestion as a normal box. Drag or resize it, or change its class before saving. **Reject** dismisses it for this review. Repeated requests keep accepted IDs and current dismissals. Reloading or reopening starts a new review. Only saved boxes enter the COCO ZIP. AI-origin boxes keep their `source: "ai"` and original suggestion UUID through correction, save and reload.
