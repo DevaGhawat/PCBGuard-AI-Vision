@@ -2,7 +2,7 @@
 
 ## Final allocation
 
-One annotator labels 24 distinct DeepPCB validation images in one fixed sequence. A is manual drawing. B requires one real YOLO11n suggestion request at the deployed confidence of 0.25. Both conditions have the same six classes, original-pixel coordinates, editing tools and defect-free reference view. Each image starts with zero confirmed boxes. The official detector evaluation at 0.55 is final and separate. Human effort and corrected-label quality are pending.
+One annotator labels 24 distinct DeepPCB validation images in one fixed sequence. A is manual drawing. B requires one real YOLO11n suggestion request at the deployed confidence of 0.25. Both conditions have the same six classes, original-pixel coordinates, editing tools and defect-free reference view. Each image starts with zero confirmed boxes. The official detector evaluation at 0.55 is final and separate. All 24 sessions are complete. Manual F1 was 0.34615 and assisted F1 was 0.95597 at the frozen operating rule, with a 42.11125% observed reduction in active time. [Read-only quality audit](STUDY_QUALITY_DIAGNOSTIC.md)
 
 The final freeze supersedes the practice allocation at `7b548bb`. Of 150 validation images, 115 remain eligible after 33 development exclusions and two additional practice exposures. The selector records all 35 exclusions in source. Practice data stays in its original projects. [Frozen IDs and pixel checksums](../config/effort-study.json)
 

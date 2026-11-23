@@ -137,6 +137,8 @@ The final official test covered 500 images. YOLO11n achieved mAP@50 of 0.973245 
 
 ## Annotation effort pilot
 
+The completed 24-image study observed a 42.11% reduction in active time. Frozen same-class F1 at IoU 0.50 was 0.34615 for manual annotation and 0.95597 for AI-assisted annotation. The read-only diagnostic examines box size, class confusion and matching order. [Annotation quality audit](docs/STUDY_QUALITY_DIAGNOSTIC.md)
+
 The study workspace at `/?study=1` records timed manual and AI-assisted annotation in SQLite. Each condition has 12 distinct validation images with matching board-group counts. Warm the detector with the excluded smoke image before timing begins. The protocol includes setup, the complete order, interruption handling, COCO export and offline quality scoring. The final experiment uses the dedicated `pcbguard-final` project on port 18084 with `PCBGUARD_STUDY_INPUT_DIR=./storage/study-inputs-final`. The default mount still points to the practice bundle. [Study procedure and analysis](docs/EFFORT_STUDY.md)
 
 ## Planned stack

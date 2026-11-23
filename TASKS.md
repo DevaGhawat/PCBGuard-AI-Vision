@@ -38,7 +38,7 @@
 - [x] Implement the A/B single-annotator pilot, frozen 12/12 validation assignment, SQLite event logging, active timing, offline scoring and synthetic-session tests. [Study protocol](docs/EFFORT_STUDY.md)
 - [x] Revise the frozen allocation before collection, matching all seven board groups across arms and excluding 33 previously visualized validation images. Verify untimed detector warm-up and timed AI waiting.
 - [x] Prepare the final seed-42 allocation after practice, preserve all 35 exclusions and isolate the final image bundle and Compose project. [Final protocol](docs/EFFORT_STUDY.md)
-- [ ] Collect final annotations and report time savings alongside corrected-label quality.
+- [x] Complete all 24 human sessions and reproduce the frozen quality and timing results from the completed backup. [Diagnostic results and limits](docs/STUDY_QUALITY_DIAGNOSTIC.md)
 - [ ] Consider a separate YOLO+QA condition after QA validation.
 - [ ] QA: real missed-defect recovery + false-alert rate; synthetic missing/shifted box robustness as **separate** tests.
 - [ ] Report limitations: artificial defects, near-duplicate/layout risk, single annotator if applicable, licensing.
