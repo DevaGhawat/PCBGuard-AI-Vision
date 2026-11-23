@@ -6,6 +6,8 @@ PCBGuard is a local image annotation platform. Create a project with your own ca
 
 ## Annotate a custom dataset
 
+An offline YOLO-World pilot evaluated suggestions for nine custom labels across three projects. The generic editor currently uses manual annotation. [Pilot results and reproduction procedure](docs/OPEN_VOCABULARY_PILOT.md)
+
 1. Start the application with `docker compose up --build` and open [Projects](http://127.0.0.1:8080).
 2. Enter a project name and one category per line, in the order you want the IDs assigned. Select **Create project**. Names are trimmed, then spelling and capitalization are preserved. A project accepts 1–256 distinct categories.
 3. Upload a JPEG or PNG. Select **Class for new boxes** and draw. Select a box to move, resize, change its class or delete it. **Save** writes the current image's boxes to SQLite. To resume later, open the project and select the image under **Previously uploaded images**.
