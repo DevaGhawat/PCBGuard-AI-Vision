@@ -13,12 +13,24 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from PIL import Image
-from sqlalchemy import create_engine, make_url, select
+from sqlalchemy import create_engine, func, make_url, select
 from sqlalchemy.orm import Session
 from .inference import CLASSES, Detector, PredictionSet
 
 from .models import Base, StoredImage, Annotation, AnnotationBox, AnnotationSet, ImageMetadata, metadata, replace_annotations
 from .study import study_router, assignment_for, Trial
+from .validate_coco import validate_archive
+
+ExportScope = Literal["uploads", "completed-study", "all"]
+
+
+def export_images(scope: ExportScope):
+    query = select(StoredImage)
+    if scope == "uploads":
+        return query.where(~select(Trial.id).where(Trial.image_id == StoredImage.id).exists())
+    if scope == "completed-study":
+        return query.join(Trial, Trial.image_id == StoredImage.id).where(Trial.status == "complete")
+    return query
 
 FORMATS = {"JPEG": (".jpg", "image/jpeg"), "PNG": (".png", "image/png")}
 MEDIA_TYPES = dict(FORMATS.values())
@@ -92,8 +104,17 @@ def create_app(
     def model_readiness() -> dict[str, str]:
         return detector.verify()
 
+    @api.get("/api/export/coco/preview")
+    def preview_export(scope: ExportScope = "uploads"):
+        images = export_images(scope).subquery()
+        counts = select(func.count(func.distinct(images.c.id)), func.count(Annotation.id)).select_from(
+            images.outerjoin(Annotation, Annotation.image_id == images.c.id))
+        with Session(engine) as db:
+            image_count, annotation_count = db.execute(counts).one()
+        return {"scope": scope, "images": image_count, "annotations": annotation_count}
+
     @api.get("/api/export/coco")
-    def export_coco() -> StreamingResponse:
+    def export_coco(scope: ExportScope = "uploads") -> StreamingResponse:
         package = SpooledTemporaryFile(max_size=8 * 1024 * 1024)
         coco = {
             "images": [], "annotations": [],
@@ -104,10 +125,11 @@ def create_app(
             with Session(engine) as session, session.begin(), ZipFile(package, "w", ZIP_DEFLATED) as archive:
                 # Explicit SQLite read transaction keeps images and labels in one snapshot.
                 session.connection().exec_driver_sql("BEGIN")
-                images = session.scalars(select(StoredImage).order_by(StoredImage.id)).all()
+                images = session.scalars(export_images(scope).order_by(StoredImage.id)).all()
                 for image_id, image in enumerate(images, 1):
                     path = storage / image.tested_path
-                    if not path.is_file():
+                    if (path.suffix not in MEDIA_TYPES or path.resolve() != storage / image.id / ("tested" + path.suffix)
+                            or not path.is_file()):
                         raise HTTPException(409, f"Stored image file is missing: {image.id}")
                     filename = f"images/{image.id}{path.suffix}"
                     archive.write(path, filename)
@@ -126,6 +148,10 @@ def create_app(
                             "area": box.width * box.height, "iscrowd": 0,
                         })
                 archive.writestr("annotations.json", json.dumps(coco, allow_nan=False))
+            image_count, annotation_count = validate_archive(package)
+        except ValueError as exc:
+            package.close()
+            raise HTTPException(409, f"COCO export validation failed: {exc}") from exc
         except Exception:
             package.close()
             raise
@@ -138,8 +164,10 @@ def create_app(
             finally:
                 package.close()
 
+        filename = "pcbguard-coco.zip" if scope == "uploads" else f"pcbguard-{scope}-coco.zip"
         return StreamingResponse(chunks(), media_type="application/zip", headers={
-            "Content-Disposition": 'attachment; filename="pcbguard-coco.zip"'
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Export-Images": str(image_count), "X-Export-Annotations": str(annotation_count),
         })
 
     @api.post("/api/images", status_code=201)

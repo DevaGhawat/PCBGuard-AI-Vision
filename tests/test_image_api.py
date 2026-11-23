@@ -269,6 +269,16 @@ def test_empty_coco_export(client):
         assert len(data['categories']) == 6
 
 
+def test_coco_refuses_damaged_stored_image(client, settings):
+    upload = client.post("/api/images", files={"image": ("fixture.png", image_bytes())}).json()
+    path = settings["upload_dir"] / upload["id"] / "tested.png"
+    path.write_bytes(image_bytes(size=(5, 5)))
+    response = client.get("/api/export/coco")
+    assert response.status_code == 409 and "size mismatch" in response.json()["detail"]
+    path.unlink()
+    assert client.get("/api/export/coco").status_code == 409
+
+
 def test_readiness_rejects_incompatible_cpu_runtime(client, monkeypatch):
     from unittest.mock import Mock
     model = Mock()

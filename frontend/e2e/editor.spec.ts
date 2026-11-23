@@ -207,7 +207,45 @@ test('COCO download warns about unsaved edits and exports persisted data', async
   const download=await pending;
   expect(download.suggestedFilename()).toBe('pcbguard-coco.zip');
   expect(await download.failure()).toBeNull();
+  const coco = JSON.parse(execFileSync("python", ["-c",
+    "import sys,zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read('annotations.json'))",
+    (await download.path())!], { encoding: "utf8" }));
+  const entry = coco.images.find((i: {file_name: string}) => i.file_name.startsWith("images/" + image.id));
+  expect(coco.annotations.filter((a: {image_id: number}) => a.image_id === entry.id)).toHaveLength(0);
   const saved=await page.request.get(`/api/images/${image.id}/annotations`);
   expect((await saved.json()).annotations).toHaveLength(0);
   await expect(page.locator('.annotation')).toHaveCount(1);
+});
+
+test("COCO scope previews saved counts and detects a changed selection before download", async ({page, request}) => {
+  await page.goto("/");
+  const scope = page.getByLabel("Export scope");
+  const counts = page.locator(".export-preview");
+  const button = page.getByRole("button", {name: "Download COCO ZIP"});
+  await expect(scope).toHaveValue("uploads");
+  await scope.selectOption("completed-study");
+  const study = await (await request.get("/api/export/coco/preview?scope=completed-study")).json();
+  await expect(counts).toHaveText(`${study.images} images · ${study.annotations} saved annotations`);
+  await expect(page.getByText("Keep study images private.", {exact: false})).toBeVisible();
+  const studyDownload = page.waitForEvent("download");
+  await button.click();
+  expect((await studyDownload).suggestedFilename()).toBe("pcbguard-completed-study-coco.zip");
+  await scope.selectOption("uploads");
+  const before = await (await request.get("/api/export/coco/preview?scope=uploads")).json();
+  await expect(counts).toHaveText(`${before.images} images · ${before.annotations} saved annotations`);
+  const fixture = fileURLToPath(new URL("../../tests/fixtures/examiner-board.png", import.meta.url));
+  await page.locator("input[name=image]").setInputFiles(fixture);
+  // Another client commits an upload after this browser has seen its preview.
+  const response = await page.evaluate(async () => {
+    const form = new FormData();
+    form.append("image", document.querySelector<HTMLInputElement>("input[name=image]")!.files![0]);
+    return (await fetch("/api/images", { method: "POST", body: form })).status;
+  });
+  expect(response).toBe(201);
+  await button.click();
+  await expect(page.getByText("Saved counts changed.", {exact: false})).toBeVisible();
+  await expect(counts).toHaveText(`${before.images + 1} images · ${before.annotations} saved annotations`);
+  const download = page.waitForEvent("download");
+  await button.click();
+  expect(await (await download).failure()).toBeNull();
 });

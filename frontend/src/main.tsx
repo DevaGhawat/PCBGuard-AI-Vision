@@ -48,6 +48,10 @@ function App() {
   const [meta, setMeta] = useState<Metadata | null>(null);
   const [images, setImages] = useState<Metadata[]>([]);
   const [saved, setSaved] = useState("[]");
+  const [exportScope, setExportScope] = useState("uploads");
+  const [preview, setPreview] = useState<{scope: string; images: number; annotations: number} | null>(null);
+  const [previewError, setPreviewError] = useState(false);
+  const [refreshPreview, setRefreshPreview] = useState(0);
   const [bitmap, setBitmap] = useState<HTMLImageElement>();
   const [localHistory, setHistory] = useState(emptyHistory);
   const [localPredictions, setPredictions] = useState<Prediction[]>([]);
@@ -77,6 +81,20 @@ function App() {
   const pan = useRef<{ pointer: Point; view: View } | null>(null);
   const selectedBox = history.present.find((b) => b.id === selected);
   const extent = resizing ?? draft ?? selectedBox;
+  useEffect(() => {
+    if (studyMode) return;
+    const controller = new AbortController();
+    setPreview(null);
+    setPreviewError(false);
+    fetch(`/api/export/coco/preview?scope=${exportScope}`, {signal: controller.signal, cache: "no-store"})
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const counts = await response.json();
+        if (!controller.signal.aborted) setPreview(counts);
+      })
+      .catch(() => { if (!controller.signal.aborted) setPreviewError(true); });
+    return () => controller.abort();
+  }, [exportScope, images, saved, refreshPreview]);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
       setSize({
@@ -170,14 +188,24 @@ function App() {
     }
   }
   async function downloadCoco() {
-    if (dirty && !window.confirm('You have unsaved changes. Download only the last saved annotations for all uploaded images?')) return;
+    if (!preview || preview.scope !== exportScope) return;
+    if (dirty && !window.confirm('You have unsaved changes. Download the selected scope with saved annotations only?')) return;
     setBusy(true); setError('');
     try {
-      const response = await fetch('/api/export/coco');
-      if (!response.ok) throw new Error(`Export failed (${response.status}). Save or retry after checking the backend.`);
+      const response = await fetch(`/api/export/coco?scope=${exportScope}`, {cache: "no-store"});
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.detail || `Export failed (${response.status}).`);
+      }
+      if (response.headers.get("X-Export-Images") !== String(preview.images) ||
+          response.headers.get("X-Export-Annotations") !== String(preview.annotations)) {
+        setRefreshPreview(n => n + 1);
+        throw new Error("Saved counts changed. Review the updated counts and download again.");
+      }
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement('a');
-      link.href = url; link.download = 'pcbguard-coco.zip';
+      link.href = url;
+      link.download = exportScope === "uploads" ? "pcbguard-coco.zip" : "pcbguard-completed-study-coco.zip";
       document.body.appendChild(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setStatus('COCO ZIP downloaded');
@@ -392,8 +420,19 @@ function App() {
           <button disabled={!meta || busy} onClick={() => meta && reopen(meta)}>
             Reload
           </button>
-          <button disabled={busy} onClick={downloadCoco}>Download COCO ZIP</button>
-          <p>Export all uploaded tested images and saved annotations.</p>
+          <label>Export scope
+            <select value={exportScope} disabled={busy} onChange={e => setExportScope(e.target.value)}>
+              <option value="uploads">Ordinary uploads</option>
+              <option value="completed-study">Completed study images</option>
+            </select>
+          </label>
+          <p aria-live="polite" className="export-preview">
+            {preview?.scope === exportScope ? `${preview.images} images · ${preview.annotations} saved annotations`
+              : previewError ? "Export counts unavailable." : "Counting saved records…"}
+          </p>
+          {previewError && <button onClick={() => setRefreshPreview(n => n + 1)}>Retry export preview</button>}
+          {exportScope === "completed-study" && <p>Keep study images private. Sharing requires permission.</p>}
+          <button disabled={busy || preview?.scope !== exportScope} onClick={downloadCoco}>Download COCO ZIP</button>
           <h2>Image pair</h2>
           <form onSubmit={upload}>
             <label>

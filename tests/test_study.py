@@ -61,6 +61,7 @@ def test_order_recovery_and_integrity(pilot, tmp_path):
     c, detector, _ = pilot
     assert c.get("/api/study/next").json()["session"] is None
     assert c.post("/api/study/open/fixtureB").status_code == 409
+
     s = c.post("/api/study/open/fixtureA").json()
     image = f"/api/images/{s['image']['id']}"
     assert c.post(image+"/predict").status_code == 403
@@ -91,6 +92,39 @@ def test_order_recovery_and_integrity(pilot, tmp_path):
     assert c.get(image+"/annotations").json()["annotations"] == []
     (tmp_path/"fixtureB-tested.jpg").write_bytes(b"changed")
     assert c.post("/api/study/open/fixtureB").status_code == 409
+
+
+def test_export_scopes_in_one_database(pilot, tmp_path):
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    client, _, _ = pilot
+    upload = client.post("/api/images", files={"image": ("ordinary.jpg", (tmp_path / "fixtureA-tested.jpg").read_bytes())})
+    ordinary = upload.json()["id"]
+    draft = client.post("/api/study/open/fixtureA").json()
+    complete = draft["image"]["id"]
+    running = event(client, draft, "start")
+    event(client, event(client, running, "draw", box=dict(id=str(uuid4()), class_id=1, x=2, y=1, width=4, height=3)), "complete")
+    unfinished = client.post("/api/study/open/fixtureB").json()["image"]["id"]
+    for query, scope, ids, count in [
+        ("", "uploads", {ordinary}, 0), ("?scope=uploads", "uploads", {ordinary}, 0),
+        ("?scope=completed-study", "completed-study", {complete}, 1),
+        ("?scope=all", "all", {ordinary, complete, unfinished}, 1),
+    ]:
+        assert client.get("/api/export/coco/preview" + query).json() == {
+            "scope": scope, "images": len(ids), "annotations": count}
+        response = client.get("/api/export/coco" + query)
+        assert response.status_code == 200
+        filename = "pcbguard-coco.zip" if scope == "uploads" else f"pcbguard-{scope}-coco.zip"
+        assert response.headers["Content-Disposition"] == f'attachment; filename="{filename}"'
+        assert response.headers["X-Export-Images"] == str(len(ids))
+        assert response.headers["X-Export-Annotations"] == str(count)
+        with ZipFile(BytesIO(response.content)) as archive:
+            coco = json.loads(archive.read("annotations.json"))
+            assert set(archive.namelist()) == {"annotations.json", *(f"images/{i}.jpg" for i in ids)}
+            assert len(coco["annotations"]) == count
+    for endpoint in ("/api/export/coco", "/api/export/coco/preview"):
+        assert client.get(endpoint + "?scope=typo").status_code == 422
 
 
 def test_review_coco_and_offline_quality(pilot,tmp_path,monkeypatch):
@@ -128,7 +162,7 @@ def test_review_coco_and_offline_quality(pilot,tmp_path,monkeypatch):
     s = event(c,s,"edit",target=first["id"],box=dict(s["history"]["present"][0],class_id=0))
     s = event(c,s,"complete",elapsed=5)
     assert c.get("/api/study/next").json() == dict(assignment=None,session=None)
-    with ZipFile(BytesIO(c.get("/api/export/coco").content)) as z:
+    with ZipFile(BytesIO(c.get("/api/export/coco?scope=completed-study").content)) as z:
         coco = json.loads(z.read("annotations.json"))
         assert len(coco["images"]) == len(coco["annotations"]) == 2
         assert all(z.read(im["file_name"]) for im in coco["images"])

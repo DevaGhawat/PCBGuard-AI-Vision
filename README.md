@@ -172,12 +172,46 @@ On databases created before AI assistance, startup adds a nullable `source` colu
 
 This single-user milestone uses last-successful-save semantics for concurrent clients. There is no conflict detection or autosave. Image listing is currently unpaginated. COCO export is available as described below.
 
-## COCO export (Milestone 3)
+## Generate and validate a submission COCO ZIP
 
-Choose Download COCO ZIP to export all uploaded tested images and their saved annotations, or request `GET /api/export/coco`. Unsaved edits trigger confirmation and remain local. Save first to include those edits. The archive contains `annotations.json` and `images/<upload-uuid>.png` or `.jpg`, preserving the tested image bytes. Reference images and files outside application uploads are excluded.
+Use a dedicated Compose project for submission and populate it only with images approved for delivery. From the repository root in PowerShell, choose a fresh project name and a free port:
+
+```powershell
+$env:COMPOSE_PROJECT_NAME = 'pcbguard-submission'
+$env:PCBGUARD_PORT = '18117'
+docker compose up --build -d --wait
+```
+
+1. Open the [submission editor](http://127.0.0.1:18117), upload each permitted image, annotate it, and choose **Save**. Check any zero-box images deliberately.
+2. Choose **Ordinary uploads** under **Export scope**. Compare the displayed image and saved-annotation counts to the intended submission. **Download COCO ZIP** downloads the tested JPEG/PNG bytes and saved boxes. Unsaved edits prompt for confirmation and stay local. If another client changes the counts, the editor refreshes the preview and asks you to review it again. Use a quiet project for the final export because equal counts can describe different edits.
+3. Save the ZIP privately. The following commands are an alternative to the browser download and validate the result with the same CPU backend image. Run them after saving, in the same PowerShell session. Each run uses a fresh local directory.
+
+```powershell
+$api = "http://127.0.0.1:$env:PCBGUARD_PORT/api/export/coco"
+Invoke-RestMethod "${api}/preview?scope=uploads"
+$out = New-Item -ItemType Directory -Path ("exports/submission-" + [guid]::NewGuid())
+$zip = Join-Path $out.FullName 'pcbguard-coco.zip'
+curl.exe --fail --show-error --silent --output $zip "${api}?scope=uploads"
+if ($LASTEXITCODE -ne 0) { throw 'COCO download failed' }
+docker compose run --rm --no-deps --volume "$($out.FullName):/export:ro" backend python -m backend.app.validate_coco /export/pcbguard-coco.zip
+if ($LASTEXITCODE -ne 0) { throw 'COCO archive failed validation' }
+Get-FileHash -Algorithm SHA256 -LiteralPath $zip
+```
+
+Compare the validator's image and annotation totals with the reviewed counts. Retain the digest with the submission record. With local backend dependencies installed, the equivalent read-only check is `python -m backend.app.validate_coco PATH_TO_ZIP`. The validator checks this project's detection format, required fields, unique IDs, references, finite in-bounds boxes, area, six categories, image format and dimensions, readable image pixels, and exact archive membership. The API validates each completed ZIP before sending it. A missing or inconsistent stored image fails the export with HTTP 409.
+
+| Scope for `GET /api/export/coco` and `GET /api/export/coco/preview` | Included images |
+|---|---|
+| `uploads` (default) | Ordinary uploads with no linked study session, including uploads with zero saved boxes |
+| `completed-study` | Tested images from completed sessions with their confirmed, saved boxes, including confirmed zero-box images |
+| `all` (explicit API-only compatibility option) | Every stored tested image, including unfinished study sessions. Only persisted annotations are exported. An unfinished image can appear empty. |
+
+Before this milestone the unqualified download included every stored image. Callers needing the former membership must request `?scope=all`. Ordinary uploads retain the filename `pcbguard-coco.zip`. Explicit study and legacy downloads use `pcbguard-completed-study-coco.zip` and `pcbguard-all-coco.zip`. All three use the same ZIP layout. Unknown scopes return HTTP 422. The preview returns `scope`, `images` and `annotations`; the download headers `X-Export-Images` and `X-Export-Annotations` describe its own SQLite snapshot.
 
 COCO category IDs map from the editor IDs by adding one: 0 Open → 1 open, 1 Short → 2 short, 2 Mousebite → 3 mousebite, 3 Spur → 4 spur, 4 Copper → 5 copper, 5 Pin-hole → 6 pin-hole. Boxes use original-image `[x, y, width, height]`; area is width × height and iscrowd is 0. Image and annotation IDs are positive integers unique within each export. UUID filenames stay stable across exports. Images with no saved boxes are included with no annotations.
 
-The database snapshot is exported as one package. A missing stored image returns HTTP 409. Server ZIP generation spills to a temporary file above 8 MiB; the browser buffers the complete download. Export currently includes every uploaded image with no project filtering. Treat unannotated images as potentially incomplete labels when using the output for training. DeepPCB-derived uploads retain their research-use restrictions.
+The ZIP contains only `annotations.json` and `images/<upload-uuid>.jpg` or `.png`. References, AI proposals, study events, ground truth and database files are excluded. ZIP generation spills to a temporary file above 8 MiB; the browser buffers the download.
+
+**Delivery restriction.** Scope follows the database session link. A DeepPCB file uploaded manually is still an ordinary upload and retains its research-use restriction. Keep sensitive ZIPs private. Supply a DeepPCB-derived archive only after permission covers the recipients and delivery channel. For a deliverable without that permission, use images you own or have permission to share. [DeepPCB dataset notice](https://github.com/tangsanli5201/DeepPCB#notification)
 
 Run `python -m pytest -q tests/test_image_api.py -k coco` after installing the development requirements to verify the export. The parser test uploads three same-name PNG and JPEG fixtures through the API, saves six boxes across two images, then reopens the database in a new application instance before exporting. It checks ZIP integrity, UUID filenames, exact tested-image bytes, dimensions, class mapping and box coordinates. The third image has zero annotations. A separate test covers an empty dataset.

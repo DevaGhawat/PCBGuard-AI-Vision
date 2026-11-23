@@ -30,6 +30,7 @@
 - [ ] OpenCV paired diff candidates and QA matching against current annotations with both `possible_missing_defect` and `possible_boundary_error`.
 - [x] Persist manual and AI-assisted study timing, edits and accept/reject actions.
 - [x] Add ordinary-editor extent guidance, live pixel dimensions, selected-box inspection and exact-duplicate review following the completed study diagnostic.
+- [x] Separate ordinary and completed-study COCO exports, show saved counts, and validate image-inclusive submission archives. [Submission procedure](README.md#generate-and-validate-a-submission-coco-zip)
 - [ ] Record QA warning reviews when QA is implemented.
 
 **Stage 2 acceptance:** Actual live inference â†’ proposal correction â†’ discrepancy flags â†’ save/export works in the app, not a separate script.
