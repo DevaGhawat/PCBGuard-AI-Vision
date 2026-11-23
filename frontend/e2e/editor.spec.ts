@@ -80,6 +80,9 @@ test("upload pair, draw, zoom, move, resize, classify, undo and delete", async (
 test("saved boxes survive refresh and reload protects unsaved changes", async ({
   page,
 }) => {
+  await page.route("**/api/model/readiness", route => route.fulfill({
+    status: 503, json: {detail: "Inference unavailable: mount best.pt or set MODEL_PATH."}
+  }));
   await page.goto("/");
   const image = await page.evaluate(async () => {
     const canvas = document.createElement("canvas");
@@ -95,6 +98,9 @@ test("saved boxes survive refresh and reload protects unsaved changes", async ({
   await page.reload();
   await page.getByLabel("Previously uploaded images").selectOption(image.id);
   await expect(page.getByRole("status")).toContainText("Ready to annotate");
+  await expect(page.getByRole("alert")).toContainText("AI suggestions unavailable.");
+  await expect(page.getByRole("alert")).toContainText("best.pt");
+  await expect(page.getByRole("button", {name:"Suggest defects"})).toBeDisabled();
   const bounds = (await page.locator(".canvas").boundingBox())!;
   await page.mouse.move(bounds.x + 100, bounds.y + 100);
   await page.mouse.down();

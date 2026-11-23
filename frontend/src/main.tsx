@@ -54,6 +54,7 @@ function App() {
   const [status, setStatus] = useState("Upload a PCB image to begin");
   const [editorBusy, setBusy] = useState(false);
   const busy = editorBusy || study.busy;
+  const [aiProblem, setAiProblem] = useState<string>();
   const [error, setError] = useState("");
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Konva.Stage>(null);
@@ -93,6 +94,14 @@ function App() {
   }, [meta]);
   useEffect(() => {
     if (studyMode) return;
+    fetch("/api/model/readiness")
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok || body.status !== "ready")
+          throw new Error(body.detail || "Could not verify the CPU model.");
+        setAiProblem("");
+      })
+      .catch((e) => setAiProblem(e.message));
     fetch("/api/images")
       .then(async (response) => {
         if (!response.ok) throw new Error("Could not list uploaded images");
@@ -192,7 +201,10 @@ function App() {
     try {
       const response = await fetch(`/api/images/${meta.id}/predict`, { method: "POST" });
       const body = await response.json();
-      if (!response.ok) throw new Error(body.detail || `Inference failed (${response.status})`);
+      if (!response.ok) {
+        if (response.status === 503) setAiProblem(body.detail || "CPU runtime unavailable.");
+        throw new Error(body.detail || `Inference failed (${response.status})`);
+      }
       setPredictions(body.predictions);
       setStatus(body.predictions.length ? `Detector returned ${body.predictions.length} suggestions` : "No defects suggested");
     } catch (e) {
@@ -666,7 +678,10 @@ function App() {
         <aside className="reference" style={{visibility: gated ? "hidden" : undefined}}>
           {(!studyMode || trial?.condition === "B") && <>
           <h2>AI suggestions</h2>
-          <button disabled={!bitmap || busy} onClick={suggest}>Suggest defects</button>
+          {!studyMode && aiProblem === undefined && <p>Checking CPU model…</p>}
+          {!studyMode && aiProblem && <p role="alert"><strong>AI suggestions unavailable.</strong> {aiProblem}
+            {" "}Manual annotation is available. Reload this page after correcting the setup.</p>}
+          <button disabled={!bitmap || busy || (!studyMode && aiProblem !== "")} onClick={suggest}>Suggest defects</button>
           {pending.map((p, i) => (
             <div className="suggestion" key={p.id}>
               <p>AI {i + 1} · {classes[p.class_id]} · {Math.round(100 * p.confidence)}%</p>

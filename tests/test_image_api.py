@@ -56,6 +56,8 @@ def test_predictions_validate_model_output_and_reuse_model(client, monkeypatch):
         assert [box[k] for k in ("x", "y", "width", "height", "confidence")] == [1.5, 2, 8.5, 14, .75]
     assert client.post(url).json()["predictions"] == boxes
     loader.assert_called_once()
+    assert client.get("/api/model/readiness").json()["status"] == "ready"
+    assert model.predict.call_count == 2
     rows.clear()
     assert client.post(url).json()["predictions"] == []
     for bad in ([0, 0, 1, 1, .5], [0, 0, 1, 2, float("nan"), 1],
@@ -75,9 +77,13 @@ def test_unavailable_prediction_does_not_break_editor(settings, tmp_path, monkey
         image = client.post("/api/images", files={"image": ("pcb.png", image_bytes())}).json()
         url = f"/api/images/{image['id']}/predict"
         missing = client.post(url)
+        readiness = client.get("/api/model/readiness")
+        assert readiness.status_code == 503 and readiness.json() == missing.json()
         assert missing.status_code == 503 and "MODEL_PATH" in missing.json()["detail"]
         path.write_bytes(b"incompatible")
         wrong = client.post(url)
+        readiness = client.get("/api/model/readiness")
+        assert readiness.status_code == 503 and readiness.json() == wrong.json()
         assert wrong.status_code == 503 and "SHA-256" in wrong.json()["detail"]
         (settings["upload_dir"] / image["id"] / "tested.png").unlink()
         assert client.post(url).status_code == 409
@@ -261,3 +267,57 @@ def test_empty_coco_export(client):
         data = json.loads(archive.read('annotations.json'))
         assert data['images'] == [] and data['annotations'] == []
         assert len(data['categories']) == 6
+
+
+def test_readiness_rejects_incompatible_cpu_runtime(client, monkeypatch):
+    from unittest.mock import Mock
+    model = Mock()
+    model.predict.side_effect = RuntimeError("unavailable CPU operator")
+    monkeypatch.setattr("backend.app.inference.load_model", lambda path: model)
+    response = client.get("/api/model/readiness")
+    assert response.status_code == 503 and "CPU runtime" in response.json()["detail"]
+    assert client.get("/api/health").json() == {"status": "ok"}
+
+
+@pytest.mark.parametrize("contents,detail", [(None, "MODEL_PATH"), (b"wrong weights", "SHA-256")])
+def test_checkpoint_command_fails_read_only(tmp_path, contents, detail):
+    import os
+    import subprocess
+    import sys
+
+    weights = tmp_path / "best.pt"
+    if contents is not None:
+        weights.write_bytes(contents)
+    command = subprocess.run(
+        [sys.executable, "-m", "backend.app.verify_checkpoint"],
+        env={**os.environ, "MODEL_PATH": str(weights)}, capture_output=True, text=True,
+    )
+    assert command.returncode == 1 and detail in command.stderr
+    assert not command.stdout
+    assert (weights.read_bytes() if weights.exists() else None) == contents
+
+
+def test_local_checkpoint_predicts_on_original_smoke_image(tmp_path):
+    from backend.app.inference import Detector, MODEL_SHA256
+
+    root = Path(__file__).resolve().parents[1]
+    weights = root / "model_weights/best.pt"
+    if not weights.is_file():
+        pytest.skip("Optional private PCB checkpoint is absent")
+    detector = Detector(weights)
+    with TestClient(create_app(database_url=f"sqlite:///{tmp_path.as_posix()}/test.db",
+                               upload_dir=tmp_path / "uploads", detector=detector)) as client:
+        assert client.get("/api/model/readiness").json() == {
+            "status": "ready", "device": "cpu", "model_sha256": MODEL_SHA256}
+        pixels = (root / "tests/fixtures/examiner-board.png").read_bytes()
+        upload = client.post("/api/images", files={"image": ("examiner-board.png", pixels, "image/png")})
+        assert upload.status_code == 201
+        result = client.post(f"/api/images/{upload.json()['id']}/predict")
+        assert result.status_code == 200
+        body = result.json()
+        assert body["model_sha256"] == MODEL_SHA256 and body["inference_ms"] > 0
+        assert body["predictions"]
+        for box in body["predictions"]:
+            assert box["class_id"] in range(6) and .25 <= box["confidence"] <= 1
+            assert 0 <= box["x"] < box["x"] + box["width"] <= 640
+            assert 0 <= box["y"] < box["y"] + box["height"] <= 640

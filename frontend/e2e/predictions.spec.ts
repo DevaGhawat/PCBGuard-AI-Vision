@@ -3,13 +3,14 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 for (const real of [false, true]) {
-  test(`review, correct and export ${real ? "real validation-image" : "fixture"} suggestions`, async ({ page }) => {
-    test.skip(real && process.env.PCBGUARD_REAL_AI !== "1", "Requires the private model and validation image");
+  test(`review, correct and export ${real ? "real CPU model" : "fixture"} suggestions`, async ({ page }) => {
+    test.skip(real && process.env.PCBGUARD_REAL_AI !== "1", "Requires the verified local checkpoint");
     test.setTimeout(90000);
+    if (!real) await page.route("**/api/model/readiness", route => route.fulfill({ json: {status:"ready"} }));
     await page.goto("/");
     let fixtureEmpty = false;
     if (real) {
-      const path = fileURLToPath(new URL("../../data/processed/deeppcb/images/val/group00041__00041002.jpg", import.meta.url));
+      const path = fileURLToPath(new URL("../../tests/fixtures/examiner-board.png", import.meta.url));
       await page.locator("input[name=image]").setInputFiles(path);
     } else {
       const png = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);

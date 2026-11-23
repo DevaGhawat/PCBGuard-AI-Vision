@@ -25,6 +25,7 @@
 - [x] Verify CPU smoke training on official DeepPCB train/validation and check both checkpoints, metrics and prediction files.
 - [x] Complete CUDA smoke training on SRH DataLab with zero DataLoader workers.
 - [x] Fine-tune YOLO11n on the 850/150 train/validation split. Checkpoint hash, run ID and validation metrics are recorded in the training guide.
+- [x] Verify examiner-side CPU readiness, manual fallback and real upload/prediction with an original synthetic fixture in Docker. External checkpoint handoff awaits permission. [Reproduction commands and licensing](docs/EXAMINER_INFERENCE.md)
 - [x] Live CPU prediction and human review via `POST /api/images/{id}/predict`. A Chromium workflow uploaded a validation image, received seven suggestions, rejected one, corrected another, saved, reloaded and checked the exported COCO box. All five browser workflows passed locally and through Compose. The Python suite passed 23 tests and the frontend passed five unit tests, TypeScript and the production build.
 - [ ] OpenCV paired diff candidates and QA matching against current annotations with both `possible_missing_defect` and `possible_boundary_error`.
 - [x] Persist manual and AI-assisted study timing, edits and accept/reject actions.

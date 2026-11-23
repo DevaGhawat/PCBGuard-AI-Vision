@@ -2,6 +2,7 @@
 import hashlib
 import logging
 import math
+import os
 from pathlib import Path
 from threading import Lock
 from time import perf_counter
@@ -47,33 +48,48 @@ def load_model(path: Path):
 
 
 class Detector:
-    def __init__(self, path: Path, confidence: float = 0.25):
-        self.path = path
+    def __init__(self, path: Path | None = None, confidence: float = 0.25):
+        self.path = path if path is not None else Path(os.getenv("MODEL_PATH", "model_weights/best.pt"))
         self.confidence = confidence
         self.model = None
         self.lock = Lock()
+        self._verified = False
+
+    def verify(self) -> dict[str, str]:
+        with self.lock:
+            if not self._verified:
+                with Image.new("RGB", (640, 640)) as probe:
+                    self._infer(UUID(int=0), probe)
+        return {"status": "ready", "device": "cpu", "model_sha256": MODEL_SHA256}
 
     def predict(self, image_id: UUID, path: Path, width: int, height: int) -> PredictionSet:
         if not path.is_file():
             raise HTTPException(409, "Stored tested image is missing.")
-        # Ultralytics reuses mutable predictor state. Serialize loading and inference.
-        with self.lock:
-            try:
-                if self.model is None:
-                    self.model = load_model(self.path)
-                with Image.open(path) as image:
-                    if image.size != (width, height):
-                        raise HTTPException(409, "Stored tested image dimensions changed.")
-                    started = perf_counter()
-                    result, = self.model.predict(image.convert("RGB"), device="cpu", imgsz=640,
-                                                 conf=self.confidence, iou=0.7, max_det=300,
-                                                 verbose=False, save=False)
-                    elapsed = (perf_counter() - started) * 1000
-            except HTTPException:
-                raise
-            except Exception as exc:
-                logging.getLogger(__name__).exception("Detector unavailable")
-                raise HTTPException(503, "Inference unavailable: check the model and CPU runtime.") from exc
+        try:
+            with Image.open(path) as image, self.lock:
+                if image.size != (width, height):
+                    raise HTTPException(409, "Stored tested image dimensions changed.")
+                return self._infer(image_id, image)
+        except OSError as exc:
+            raise HTTPException(409, "Stored tested image is unreadable.") from exc
+
+    def _infer(self, image_id: UUID, image: Image.Image) -> PredictionSet:
+        # Caller holds the lock because Ultralytics reuses mutable predictor state.
+        self._verified = False
+        width, height = image.size
+        try:
+            if self.model is None:
+                self.model = load_model(self.path)
+            started = perf_counter()
+            result, = self.model.predict(image.convert("RGB"), device="cpu", imgsz=640,
+                                         conf=self.confidence, iou=0.7, max_det=300,
+                                         verbose=False, save=False)
+            elapsed = (perf_counter() - started) * 1000
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logging.getLogger(__name__).exception("Detector unavailable")
+            raise HTTPException(503, "Inference unavailable: check the model and CPU runtime.") from exc
 
         predictions = []
         if result.orig_shape != (height, width) or result.boxes is None:
@@ -89,4 +105,5 @@ class Detector:
             key = f"{int(cls)}:{x1}:{y1}:{x2}:{y2}"
             predictions.append(Prediction(id=uuid5(image_id, key), class_id=int(cls),
                                           confidence=confidence, x=x1, y=y1, width=x2-x1, height=y2-y1))
+        self._verified = True
         return PredictionSet(predictions=predictions, inference_ms=elapsed)

@@ -63,7 +63,7 @@ def create_app(
         raise ValueError("Upload size limit must be positive")
     engine = create_engine(url)
     if detector is None:
-        detector = Detector(Path(os.getenv("MODEL_PATH", "model_weights/best.pt")))
+        detector = Detector()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -87,6 +87,10 @@ def create_app(
     @api.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @api.get("/api/model/readiness")
+    def model_readiness() -> dict[str, str]:
+        return detector.verify()
 
     @api.get("/api/export/coco")
     def export_coco() -> StreamingResponse:

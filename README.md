@@ -6,6 +6,8 @@ Project repository â€” [PCBGuard-AI-Vision](https://github.com/DevaGhawat/P
 
 ## Run with Docker Compose
 
+For examiner setup, use the PowerShell instructions to verify an authorized local checkpoint and run a real upload and prediction in an isolated Compose project. External checkpoint handoff is pending approval. [Examiner inference guide](docs/EXAMINER_INFERENCE.md)
+
 From a clean checkout with Docker running in Linux container mode:
 
 ```sh
@@ -52,7 +54,7 @@ npm run test:e2e --prefix frontend
 
 By default, Playwright starts both servers on ports 18000 and 15173 and uses synthetic images with a dedicated database and uploads under Git-ignored `storage/browser-test*` paths. Milestone 4 verification passed five frontend unit tests, the TypeScript check, the production build, three Chromium workflows in both local and Compose modes, and all 19 Python tests, including the three dataset tests.
 
-Set `PCBGUARD_REAL_AI=1` to include the real-model browser workflow. It requires the private checkpoint and prepared validation image `group00041__00041002.jpg`. Use a dedicated Compose project and port for this test so its uploads stay in a separate SQLite volume. The test corrects one suggested class, saves and reloads the annotation, and checks the downloaded COCO JSON for that image.
+Set `PCBGUARD_REAL_AI=1` and run `npm run test:e2e --prefix frontend -- predictions.spec.ts` against a dedicated Compose project to exercise the real model with the original synthetic board fixture. The test corrects a suggested class, saves and reloads the annotation, and checks the downloaded COCO JSON. It requires only the verified local weights.
 
 On 22 November 2026, the 640 × 640 validation image produced seven suggestions. First and repeated prediction calls took 443 and 181 ms on the Windows laptop, and 330 and 129 ms in the CPU Docker backend, measured inside the prediction endpoint. These are two observations per environment on one image. Both deployments passed all five Chromium workflows.
 
@@ -78,6 +80,7 @@ curl.exe -F "image=@tested.jpg" -F "reference=@reference.png" http://127.0.0.1:8
 | Method | Endpoint | Result |
 |---|---|---|
 | GET | `/api/health` | Service status |
+| GET | `/api/model/readiness` | Verified CPU model status and digest, or error details when suggestions are unavailable |
 | POST | `/api/images` | `201` with ID, dimensions, creation timestamp, and image URLs |
 | GET | `/api/images/{image_id}` | Stored metadata and image URLs |
 | GET | `/api/images/{image_id}/tested` | Stored PCB image bytes |
