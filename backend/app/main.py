@@ -16,6 +16,7 @@ from PIL import Image
 from sqlalchemy import create_engine, func, make_url, select
 from sqlalchemy.orm import Session
 from .inference import CLASSES, Detector, PredictionSet
+from .world_inference import WorldDetector
 
 from .models import Base, StoredImage, Annotation, AnnotationBox, AnnotationSet, ImageMetadata, metadata, replace_annotations
 from .models import Project, ProjectDefinition, ProjectImage
@@ -94,6 +95,7 @@ def create_app(
     engine = create_engine(url)
     if detector is None:
         detector = Detector()
+    world = WorldDetector()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -121,7 +123,9 @@ def create_app(
     @api.get("/api/model/readiness")
     def model_readiness(project_id: str = "pcb") -> dict[str, str]:
         if project_id != "pcb":
-            raise HTTPException(409, "AI suggestions are available only in the PCB preset.")
+            with Session(engine) as session:
+                labels = project_info(session, project_id)["categories"]
+            return world.verify(labels)
         return detector.verify()
 
     @api.post("/api/projects", status_code=201)
@@ -276,7 +280,9 @@ def create_app(
     def predict(image_id: UUID, project_id: str = "pcb") -> PredictionSet:
         image = get_image(image_id, project_id)
         if project_id != "pcb":
-            raise HTTPException(409, "AI suggestions are available only in the PCB preset.")
+            with Session(engine) as session:
+                labels = project_info(session, project_id)["categories"]
+            return world.predict(image_id, storage / image.tested_path, (image.width, image.height), labels)
         with Session(engine) as session:
             trial = assignment_for(session, image.id)
             if trial:
@@ -299,8 +305,6 @@ def create_app(
         with Session(engine) as session, session.begin():
             if assignment_for(session, image.id):
                 raise HTTPException(409, "Use the study controls to record annotations.")
-            if project_id != "pcb" and any(b.source == "ai" for b in payload.annotations):
-                raise HTTPException(422, "AI provenance is unavailable for custom projects")
             replace_annotations(session, image, payload, category_count=len(project_info(session, project_id)["categories"]))
         return payload
 

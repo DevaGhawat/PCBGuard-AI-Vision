@@ -2,18 +2,39 @@
 
 Project repository â€” [PCBGuard-AI-Vision](https://github.com/DevaGhawat/PCBGuard-AI-Vision).
 
-PCBGuard is a local image annotation platform. Create a project with your own categories, draw bounding boxes on JPEG or PNG images, and export the saved dataset as a standard COCO ZIP. The optional PCB preset adds live suggestions from the six-class YOLO11n detector. The model evaluation and human-effort results apply to that preset.
+PCBGuard is a local image annotation platform. Create a project with your own categories, draw bounding boxes on JPEG or PNG images, and export the saved dataset as a standard COCO ZIP. Custom projects offer optional YOLO-World suggestions. The PCB preset uses the six-class YOLO11n detector. The official detector evaluation and human-effort study apply to that preset.
 
 ## Annotate a custom dataset
-
-An offline YOLO-World pilot evaluated suggestions for nine custom labels across three projects. The generic editor currently uses manual annotation. [Pilot results and reproduction procedure](docs/OPEN_VOCABULARY_PILOT.md)
 
 1. Start the application with `docker compose up --build` and open [Projects](http://127.0.0.1:8080).
 2. Enter a project name and one category per line, in the order you want the IDs assigned. Select **Create project**. Names are trimmed, then spelling and capitalization are preserved. A project accepts 1–256 distinct categories.
 3. Upload a JPEG or PNG. Select **Class for new boxes** and draw. Select a box to move, resize, change its class or delete it. **Save** writes the current image's boxes to SQLite. To resume later, open the project and select the image under **Previously uploaded images**.
 4. Review the saved image and annotation counts, then select **Download COCO ZIP**. The archive contains this project's uploaded images and saved annotations. Editor class 0 maps to COCO category 1, continuing in the project's original category order. A zero-box image is included. For example, validate a two-category export with `python -m backend.app.validate_coco garden.zip --categories Leaf "Flower head"`.
 
-Custom projects work with no model weights. To use AI, open the [PCB defect preset](http://127.0.0.1:8080/?project=pcb). Its six labels and model are fixed. The stored PCB images and the separate study entry point at `/?study=1` retain their existing IDs.
+For optional assistance, choose **Load AI assistant** in the project, then **Suggest objects** for the open image. Dashed boxes are proposals. Use **Accept & edit** to keep a proposal, resize it or correct its class. Use **Reject** to dismiss it. Draw anything the detector missed. **Save** persists reviewed and manually drawn boxes together. Editing and export also work without model weights.
+
+## Enable generic AI suggestions
+
+Place the following verified assets in `model_weights/`. Docker Compose mounts that directory read-only. The evaluator's PowerShell setup commands link to the upstream downloads. [Asset sources and download commands](docs/OPEN_VOCABULARY_PILOT.md#reproduce-privately)
+
+| File | Purpose | Required SHA-256 |
+|---|---|---|
+| `yolov8s-worldv2.pt` | Ultralytics v8.3.0 pretrained YOLO-World v2 small detector | `9b2c17ab6124a913e9b3a5c170617920d91b0f01111a8479da69f00e2cf27792` |
+| `ViT-B-32.pt` | OpenAI CLIP ViT-B/32 text encoder | `40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af` |
+
+Start with `docker compose up --build`. The CPU image includes PyTorch 2.9.1, torchvision 0.24.1, Ultralytics 8.3.230, ftfy 6.3.1 and the Ultralytics CLIP fork pinned to commit `7ffa84b3bfa40c42ecc1c77147a855e69cb2dd40`. Build-time package installation needs network access. Inference uses local assets and runs on demand. For native Python, install the CPU runtime below and run:
+
+```powershell
+python -m pip install ftfy==6.3.1 "clip @ https://codeload.github.com/ultralytics/CLIP/zip/7ffa84b3bfa40c42ecc1c77147a855e69cb2dd40"
+$env:YOLO_OFFLINE = 'true'
+$env:YOLO_AUTOINSTALL = 'false'
+```
+
+Optional `WORLD_MODEL_PATH` and `WORLD_CLIP_PATH` select the asset paths (inside the container for Compose). A missing file, wrong digest or unavailable runtime returns HTTP 503. Fix the local setup and choose **Retry loading assistant**. The first load verifies both hashes, encodes the ordered category names and runs a blank probe. Each backend process keeps one generic model. It serializes vocabulary changes and predictions, so concurrent projects can queue. The current vocabulary is reused between requests.
+
+Inference uses 640 pixels, confidence 0.25 and class-aware NMS IoU 0.70. The exploratory 15-image pilot found 22 TP, 11 FP and 3 FN (micro-F1 0.7586) on its nine labels. Other labels may be missed or confused, and human effort on generic projects has yet to be measured. [Pilot results](docs/OPEN_VOCABULARY_PILOT.md)
+
+Obtain the assets through their upstream channels. Ultralytics lists AGPL-3.0 terms for its code and trained models and offers Enterprise terms. The pinned CLIP fork also ships an AGPL-3.0 license. Review the intended distribution and corresponding-source obligations before supplying a bundled application or weights. The PCB checkpoint has its own pending handoff approval. [Ultralytics licensing](https://www.ultralytics.com/license) · [CLIP fork license](https://github.com/ultralytics/CLIP/blob/7ffa84b3bfa40c42ecc1c77147a855e69cb2dd40/LICENSE)
 
 ## Run with Docker Compose
 
@@ -92,7 +113,9 @@ Open the interactive API docs at [localhost:8000/docs](http://127.0.0.1:8000/doc
 curl.exe -F "image=@tested.jpg" -F "reference=@reference.png" http://127.0.0.1:8000/api/images
 ```
 
-For a custom project, send `POST /api/projects` with `{"name":"Garden","categories":["Leaf","Flower head"]}`. Pass the returned UUID as `?project_id=<uuid>` on image, annotation, preview and export requests. Image URLs in responses already include the project. `GET /api/projects` lists custom projects and `GET /api/projects/{id}` returns the ordered labels. An image requested under another project returns 404. A custom project's prediction request returns 409 and leaves annotations available for manual editing.
+For a custom project, send `POST /api/projects` with `{"name":"Garden","categories":["Leaf","Flower head"]}`. Pass the returned UUID as `?project_id=<uuid>` on image, annotation, readiness, prediction, preview and export requests. Image URLs in responses already include the project. `GET /api/projects` lists custom projects and `GET /api/projects/{id}` returns the ordered labels. An image requested under another project returns 404. The prediction endpoint reads the labels from SQLite. A returned `class_id` is the zero-based index in this project's label list. COCO export uses that index plus one.
+
+Both detectors return `predictions`, `inference_ms` and their own `model_sha256`. Generic timing covers the CPU predict call after model and vocabulary preparation. Proposals include an image-, model- and vocabulary-specific UUID, confidence and original-pixel bounds. The adapter validates the returned names, dimensions, class and geometry before responding. It omits subpixel extents that the save API cannot represent. Prediction and readiness write no annotations.
 
 The unqualified endpoints still use the PCB preset. The new tables store custom project definitions and image membership. Existing image, annotation and study rows need no backfill. Project categories are fixed after creation. Use a fresh Compose project when trying this branch. An older application does not understand custom project membership and should use its original volume or a pre-upgrade backup.
 
@@ -106,7 +129,7 @@ The unqualified endpoints still use the PCB preset. The new tables store custom 
 | GET | `/api/images/{image_id}/reference` | Stored reference bytes, or `404` if absent |
 | POST | `/api/images/{image_id}/predict` | No request body. Returns `predictions`, `inference_ms` and `model_sha256` |
 
-Each prediction has a stable `id`, a zero-based `class_id` (Open, Short, Mousebite, Spur, Copper, Pin-hole), `confidence` in [0, 1], and top-left `x, y, width, height` in original tested-image pixels. A successful request can return an empty list. CPU inference uses 640 px and confidence 0.25. The model loads once per API process on first use. Timing includes image conversion and the prediction call, including first-call warm-up, and excludes checkpoint loading and queueing. Prediction writes no annotations. Unknown images return 404, missing stored pixels 409, missing or incompatible weights/runtime 503, and invalid detection output 500.
+In the PCB preset, each prediction has a stable `id`, a zero-based `class_id` (Open, Short, Mousebite, Spur, Copper, Pin-hole), `confidence` in [0, 1], and top-left `x, y, width, height` in original tested-image pixels. A successful request can return an empty list. CPU inference uses 640 px and confidence 0.25. The model loads once per API process on first use. Timing includes image conversion and the prediction call, including first-call warm-up, and excludes checkpoint loading and queueing. Prediction writes no annotations. Unknown images return 404, missing stored pixels 409, missing or incompatible weights/runtime 503, and invalid detection output 500.
 
 The required `image` and optional `reference` fields accept single-frame JPEG and PNG based on decoded content. Paired images must have the same pixel dimensions. Missing fields and dimension mismatches return `422`, invalid or unsupported files return `415`, and oversized files return `413`. A well-formed unknown image ID returns `404`.
 
@@ -122,6 +145,8 @@ Set these environment variables before starting Uvicorn. The defaults keep all d
 SQLite stores one `images` row per upload with a UUID primary key, relative tested and optional reference paths, integer width and height, and an ISO 8601 UTC creation timestamp. Restart with the same database and upload directory to retrieve existing uploads. A separate 16-million-pixel cap limits image decoding. The per-file byte limit is checked after multipart parsing; this local API has no whole-request limit or authentication.
 
 ## Run tests
+
+The real YOLO-World API test consumes selected images read-only from the private pilot exports and uses a temporary SQLite database. Set `PCBGUARD_WORLD_PILOT_EXPORTS` to the directory containing the three ZIPs to include it in pytest. For the real browser review test, use a dedicated localhost Compose project and set `PLAYWRIGHT_BASE_URL` to its URL, `PCBGUARD_REAL_AI=1` and `PCBGUARD_WORLD_SMOKE_IMAGE` to the authorized private `Cat_and_dog_in_a_village_in_Georgia.jpg`. Run `npm run test:e2e --prefix frontend -- --workers=1 predictions.spec.ts world.spec.ts`. This uploads a copy into the test project's volume.
 
 ```powershell
 python -m pip install -r requirements-dev.txt

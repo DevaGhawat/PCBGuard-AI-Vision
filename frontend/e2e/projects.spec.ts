@@ -15,6 +15,12 @@ test("create, draw, correct, reopen, export and delete a custom label", async ({
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByLabel("Class for new boxes")).toBeVisible();
   await expect(page.getByRole("button", { name: "Suggest defects" })).toHaveCount(0);
+  expect(aiRequests).toEqual([]);
+  await page.route(/\/api\/model\/readiness\?project_id=/, route => route.fulfill({
+    status: 503, json: {detail: "YOLO-World requires the local yolov8s-worldv2.pt file."},
+  }));
+  await page.getByRole("button", {name: "Load AI assistant"}).click();
+  await expect(page.getByRole("alert")).toContainText("Manual annotation is available.");
   const png = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 360; canvas.height = 240;
@@ -57,5 +63,5 @@ test("create, draw, correct, reopen, export and delete a custom label", async ({
   await expect(page.locator(".export-preview")).toHaveText("1 images · 0 saved annotations");
   await page.getByRole("button", { name: "Reload", exact: true }).click();
   await expect(page.locator(".annotation")).toHaveCount(0);
-  expect(aiRequests).toEqual([]);
+  expect(aiRequests).toHaveLength(1);
 });

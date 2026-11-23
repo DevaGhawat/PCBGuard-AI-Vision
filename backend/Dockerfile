@@ -9,6 +9,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2
     && pip install --no-cache-dir -r requirements.txt ultralytics==8.3.230 \
     && python -c "import cv2, torch; assert torch.version.cuda is None"
 ENV YOLO_OFFLINE=true YOLO_AUTOINSTALL=false
+RUN pip install --no-cache-dir ftfy==6.3.1 "clip @ https://codeload.github.com/ultralytics/CLIP/zip/7ffa84b3bfa40c42ecc1c77147a855e69cb2dd40" \
+    && python -c "import clip, torch; assert torch.version.cuda is None"
 COPY backend/app ./backend/app
 
 CMD ["python", "-m", "uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]

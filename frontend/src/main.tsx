@@ -83,6 +83,7 @@ function App({ project }: { project: Project }) {
   const [editorBusy, setBusy] = useState(false);
   const busy = editorBusy || study.busy;
   const [aiProblem, setAiProblem] = useState<string>();
+  const [aiRequested, setAiRequested] = useState(pcb);
   const [error, setError] = useState("");
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<Konva.Stage>(null);
@@ -135,16 +136,22 @@ function App({ project }: { project: Project }) {
       image.onerror = null;
     };
   }, [meta]);
+  async function loadAssistant() {
+    setAiRequested(true);
+    setAiProblem(undefined);
+    try {
+      const response = await fetch(apiPath("/api/model/readiness"), {cache: "no-store"});
+      const body = await response.json();
+      if (!response.ok || body.status !== "ready")
+        throw new Error(body.detail || "Could not verify the CPU model.");
+      setAiProblem("");
+    } catch (e) {
+      setAiProblem(e instanceof Error ? e.message : "Could not verify the CPU model.");
+    }
+  }
   useEffect(() => {
     if (studyMode) return;
-    if (pcb) fetch("/api/model/readiness")
-      .then(async (response) => {
-        const body = await response.json();
-        if (!response.ok || body.status !== "ready")
-          throw new Error(body.detail || "Could not verify the CPU model.");
-        setAiProblem("");
-      })
-      .catch((e) => setAiProblem(e.message));
+    if (pcb) void loadAssistant();
     fetch(apiPath("/api/images"))
       .then(async (response) => {
         if (!response.ok) throw new Error("Could not list uploaded images");
@@ -246,11 +253,11 @@ function App({ project }: { project: Project }) {
     }
   }
   async function suggest() {
-    if (!pcb || !meta || busy) return;
+    if (!meta || busy) return;
     if (studyMode) { study.event("suggest"); return; }
     setBusy(true);
     setError("");
-    setStatus("Running defect detector…");
+    setStatus(pcb ? "Running defect detector…" : "Finding objects with YOLO-World…");
     try {
       const response = await fetch(apiPath(`/api/images/${meta.id}/predict`), { method: "POST" });
       const body = await response.json();
@@ -259,7 +266,8 @@ function App({ project }: { project: Project }) {
         throw new Error(body.detail || `Inference failed (${response.status})`);
       }
       setPredictions(body.predictions);
-      setStatus(body.predictions.length ? `Detector returned ${body.predictions.length} suggestions` : "No defects suggested");
+      setStatus(body.predictions.length ? `Detector returned ${body.predictions.length} suggestions`
+        : pcb ? "No defects suggested" : "No objects suggested");
     } catch (e) {
       setStatus("Inference failed");
       setError(e instanceof Error ? e.message : "Inference unavailable");
@@ -770,12 +778,16 @@ function App({ project }: { project: Project }) {
           )}
         </section>
         <aside className="reference" style={{visibility: gated ? "hidden" : undefined}}>
-          {pcb && (!studyMode || trial?.condition === "B") && <>
+          {(!studyMode || trial?.condition === "B") && <>
           <h2>AI suggestions</h2>
-          {!studyMode && aiProblem === undefined && <p>Checking CPU model…</p>}
+          {!pcb && !aiRequested && <button onClick={loadAssistant}>Load AI assistant</button>}
+          {!studyMode && aiRequested && aiProblem === undefined && <p aria-live="polite">{pcb ? "Checking CPU model…" : "Loading YOLO-World and project categories…"}</p>}
           {!studyMode && aiProblem && <p role="alert"><strong>AI suggestions unavailable.</strong> {aiProblem}
-            {" "}Manual annotation is available. Reload this page after correcting the setup.</p>}
-          <button disabled={!bitmap || busy || (!studyMode && aiProblem !== "")} onClick={suggest}>Suggest defects</button>
+            {" "}Manual annotation is available. {pcb ? "Reload this page after correcting the setup."
+              : <button onClick={loadAssistant}>Retry loading assistant</button>}</p>}
+          {(pcb || aiProblem === "") && <button disabled={!bitmap || busy || (!studyMode && aiProblem !== "")} onClick={suggest}>
+            {pcb ? "Suggest defects" : "Suggest objects"}
+          </button>}
           {pending.map((p, i) => (
             <div className="suggestion" key={p.id}>
               <p>AI {i + 1} · {classes[p.class_id]} · {Math.round(100 * p.confidence)}%</p>

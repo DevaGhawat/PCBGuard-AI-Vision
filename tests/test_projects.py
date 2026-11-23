@@ -21,7 +21,7 @@ def pixels(fmt):
 
 
 def test_custom_project_lifecycle_and_isolation(tmp_path, monkeypatch):
-    monkeypatch.setenv("MODEL_PATH", str(tmp_path / "missing.pt"))
+    monkeypatch.setenv("WORLD_MODEL_PATH", str(tmp_path / "missing-world.pt"))
     settings = dict(database_url=f"sqlite:///{tmp_path.as_posix()}/custom.db", upload_dir=tmp_path / "uploads")
     names = ["Leaf", "Bud", "Seed", "Fruit", "Root", "Branch", "Flower head"]
     box = dict(id=str(uuid4()), class_id=6, x=1.25, y=3, width=17, height=8)
@@ -56,11 +56,11 @@ def test_custom_project_lifecycle_and_isolation(tmp_path, monkeypatch):
         assert validate_archive(BytesIO(client.get("/api/export/coco", params=road).content), ["Car"]) == (1, 1)
         assert client.get("/api/export/coco/preview?scope=all").json()["images"] == 0
         response = client.post(image + "/predict", params=scope)
-        assert response.status_code == 409 and "only in the PCB preset" in response.json()["detail"]
-        assert client.get("/api/model/readiness", params=scope).status_code == 409
+        assert response.status_code == 503 and "missing-world.pt" in response.json()["detail"]
+        assert client.get("/api/model/readiness", params=scope).status_code == 503
         url = image + "/annotations"
         assert client.put(url, params=scope, json={"annotations": [box]}).status_code == 200
-        for patch in ({"class_id": 7}, {"source": "ai"}):
+        for patch in ({"class_id": 7}, {"source": "unknown"}):
             assert client.put(url, params=scope, json={"annotations": [{**box, **patch}]}).status_code == 422
 
     with TestClient(create_app(**settings)) as client:

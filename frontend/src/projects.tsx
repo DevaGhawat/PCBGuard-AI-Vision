@@ -49,7 +49,7 @@ export function Projects({ id, editor }: { id: string | null; editor: (project: 
         <section><h2>Open a project</h2>
           <ul>{projects.map(p => <li key={p.id}><a href={"/?project=" + p.id}>{p.name}</a></li>)}</ul>
           <a href="/?project=pcb">PCB defect preset</a>
-          <p>Includes the six PCB categories and optional YOLO11n suggestions. Custom projects use manual annotation.</p>
+          <p>The PCB preset uses six fixed labels and optional YOLO11n suggestions. In custom projects, YOLO-World can suggest boxes for your categories.</p>
         </section></>}
     </main>
   </>;

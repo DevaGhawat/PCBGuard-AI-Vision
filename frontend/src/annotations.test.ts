@@ -77,6 +77,14 @@ describe("original image coordinates", () => {
   });
 });
 describe("annotation history", () => {
+  it("keeps AI provenance when a seventh project category is corrected alongside a manual box", () => {
+    const accepted: Box = {...box, id: "suggestion", class_id: 6, source: "ai"};
+    const before = commit(emptyHistory(), [box, accepted], size, 7);
+    const corrected: Box = {...accepted, class_id: 1, width: accepted.width + 3};
+    const after = commit(before, [box, corrected], size, 7);
+    expect(after.present).toEqual([box, corrected]);
+    expect(undo(after).present).toEqual([box, accepted]);
+  });
   it("undoes and redoes add, move, resize, class assignment and delete", () => {
     let h = commit(emptyHistory(), [box], size);
     for (const patch of [{ x: 140 }, { width: 100 }, { class_id: 4 }]) {

@@ -9,6 +9,8 @@ services:
       MAX_UPLOAD_MB: "25"
       STUDY_INPUT_DIR: /study
       MODEL_PATH: ${MODEL_PATH:-/models/best.pt}
+      WORLD_MODEL_PATH: ${WORLD_MODEL_PATH:-/models/yolov8s-worldv2.pt}
+      WORLD_CLIP_PATH: ${WORLD_CLIP_PATH:-/models/ViT-B-32.pt}
     volumes:
       - pcbguard-data:/data
       - "${PCBGUARD_STUDY_INPUT_DIR:-./storage/study-inputs}:/study:ro"
