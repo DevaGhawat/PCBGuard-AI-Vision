@@ -14,6 +14,13 @@ import {
 const size = { width: 640, height: 640 };
 const box: Box = { id: "a", class_id: 0, x: 120, y: 85, width: 42, height: 35 };
 describe("annotation review", () => {
+  it("uses the active category count when editing history", () => {
+    const seventh = { ...box, class_id: 6 };
+    const history = emptyHistory();
+    expect(validBox(seventh, size)).toBe(false);
+    expect(commit(history, [seventh], size, 7).present).toEqual([seventh]);
+    expect(commit(history, [{ ...box, class_id: 1 }], size, 1)).toBe(history);
+  });
   it("groups only equal classes and exact original-pixel bounds, including accepted AI boxes", () => {
     const tiny = { ...box, width: 1, height: 1 };
     expect(validBox(tiny, size)).toBe(true);

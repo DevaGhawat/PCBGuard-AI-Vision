@@ -1,15 +1,43 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import ForeignKey, delete
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from sqlalchemy import ForeignKey, JSON, delete
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 
 class Base(DeclarativeBase):
     pass
+
+
+class Project(Base):
+    __tablename__ = "annotation_projects"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    categories: Mapped[list[str]] = mapped_column(JSON)
+
+
+class ProjectImage(Base):
+    __tablename__ = "project_images"
+    image_id: Mapped[str] = mapped_column(ForeignKey("images.id"), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("annotation_projects.id"), index=True)
+
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class ProjectDefinition(BaseModel):
+    name: Name
+    categories: list[Name] = Field(min_length=1, max_length=256)
+
+    @field_validator("categories")
+    @classmethod
+    def unique_names(cls, names: list[str]) -> list[str]:
+        if len({name.casefold() for name in names}) != len(names):
+            raise ValueError("Category names must be distinct")
+        return names
 
 
 class StoredImage(Base):
@@ -39,7 +67,7 @@ class Annotation(Base):
 class AnnotationBox(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
     id: UUID
-    class_id: int = Field(strict=True, ge=0, le=5)
+    class_id: int = Field(strict=True, ge=0)
     x: float = Field(ge=0, allow_inf_nan=False)
     y: float = Field(ge=0, allow_inf_nan=False)
     width: float = Field(ge=1, allow_inf_nan=False)
@@ -60,19 +88,22 @@ class ImageMetadata(BaseModel):
     reference_url: str | None
 
 
-def metadata(row: StoredImage) -> ImageMetadata:
+def metadata(row: StoredImage, project_id: str = "pcb") -> ImageMetadata:
     url = f"/api/images/{row.id}"
+    query = "" if project_id == "pcb" else f"?project_id={project_id}"
     return ImageMetadata(
         id=row.id, width=row.width, height=row.height, created_at=row.created_at,
-        image_url=f"{url}/tested",
-        reference_url=f"{url}/reference" if row.reference_path else None,
+        image_url=f"{url}/tested{query}",
+        reference_url=f"{url}/reference{query}" if row.reference_path else None,
     )
 
 
-def replace_annotations(session: Session, image: StoredImage, payload: AnnotationSet) -> None:
+def replace_annotations(session: Session, image: StoredImage, payload: AnnotationSet, *, category_count: int = 6) -> None:
     if len({box.id for box in payload.annotations}) != len(payload.annotations):
         raise HTTPException(422, "Annotation IDs must be unique within an image")
     for box in payload.annotations:
+        if box.class_id >= category_count:
+            raise HTTPException(422, "Category ID is outside this project's category list")
         if box.x + box.width > image.width or box.y + box.height > image.height:
             raise HTTPException(422, "Annotations must stay inside image boundaries")
     session.execute(delete(Annotation).where(Annotation.image_id == image.id))

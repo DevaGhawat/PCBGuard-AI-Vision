@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 test("review duplicate extents without changing or blocking saved annotations", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?project=pcb");
   const fixture = fileURLToPath(new URL("../../tests/fixtures/examiner-board.png", import.meta.url));
   await page.locator("input[name=image]").setInputFiles(fixture);
   const uploaded = page.waitForResponse(r => r.url().endsWith("/api/images") && r.status() === 201);
@@ -55,7 +55,7 @@ test("review duplicate extents without changing or blocking saved annotations", 
 test("upload pair, draw, zoom, move, resize, classify, undo and delete", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/?project=pcb");
   const png = await page.evaluate(() => {
     const c = document.createElement("canvas");
     c.width = 640;
@@ -140,7 +140,7 @@ test("saved boxes survive refresh and reload protects unsaved changes", async ({
   await page.route("**/api/model/readiness", route => route.fulfill({
     status: 503, json: {detail: "Inference unavailable: mount best.pt or set MODEL_PATH."}
   }));
-  await page.goto("/");
+  await page.goto("/?project=pcb");
   const image = await page.evaluate(async () => {
     const canvas = document.createElement("canvas");
     canvas.width = 640;
@@ -185,7 +185,7 @@ test("saved boxes survive refresh and reload protects unsaved changes", async ({
 });
 
 test('COCO download warns about unsaved edits and exports persisted data', async ({page}) => {
-  await page.goto('/');
+  await page.goto('/?project=pcb');
   const image = await page.evaluate(async () => {
     const canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;
     const blob=await new Promise<Blob>(r=>canvas.toBlob(b=>r(b!)));
@@ -218,7 +218,7 @@ test('COCO download warns about unsaved edits and exports persisted data', async
 });
 
 test("COCO scope previews saved counts and detects a changed selection before download", async ({page, request}) => {
-  await page.goto("/");
+  await page.goto("/?project=pcb");
   const scope = page.getByLabel("Export scope");
   const counts = page.locator(".export-preview");
   const button = page.getByRole("button", {name: "Download COCO ZIP"});

@@ -29,6 +29,25 @@ header {
 .brand span {
   color: #69d4b0;
 }
+.projects {
+  display: block;
+  max-width: 700px;
+  margin: auto;
+  height: auto;
+  min-height: 0;
+}
+.projects section {
+  background: white;
+  border-radius: 8px;
+  padding: 22px;
+  margin-bottom: 16px;
+}
+.projects textarea {
+  display: block;
+  margin-top: 8px;
+  width: 100%;
+  font: inherit;
+}
 .local {
   margin-left: auto;
   font-size: 12px;

@@ -11,6 +11,7 @@
 - [x] Visually inspect 20 train/validation overlays and pass all three existing tests.
 
 ## Stage 1 â€” Working web annotator
+- [x] Support project-specific custom categories, manual editing and image-inclusive COCO export for arbitrary supported images. Retain the six-class PCB preset for AI assistance and the existing study. [Custom dataset workflow](README.md#annotate-a-custom-dataset)
 - [x] FastAPI health, validated single/pair upload, SQLite image metadata, and stored image retrieval.
   Verification before GitHub publication passed all 16 pytest tests, including the three dataset tests. Starlette emitted one TestClient deprecation warning.
 - [x] Milestone 2A â€” React/TypeScript/Konva upload, reference panel, draw/select/move/resize/delete, six classes, undo/redo, zoom/pan, and original-pixel coordinates. Five unit tests, one real-browser workflow, and 16 Python tests passed. Persistence added in Milestone 2B.

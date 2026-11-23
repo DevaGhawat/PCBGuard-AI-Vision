@@ -4,6 +4,8 @@ Course name: AI Vision, SRH Hochschule Heidelberg. Individual project. Moodle re
 
 The slide states **Sunday, 30 November 2026, 23:59**; 30 November 2026 is Monday. Confirm Moodle's actual deadline; aim to finish 29 November.
 
+The professor's scope clarification requires a general-purpose annotation platform. Users must be able to label their own images with their own categories. PCB detection is the integrated AI use case and the scope of the measured experiments.
+
 Minimum required:
 1. Web app for uploaded images and manual annotation.
 2. At least one active AI computer-vision model **integrated into the live app**, not run as a separate script.

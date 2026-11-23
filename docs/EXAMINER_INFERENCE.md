@@ -25,7 +25,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\smoke_inferenc
 if ($LASTEXITCODE -ne 0) { throw 'Upload and prediction smoke test failed' }
 ```
 
-Open the [local editor](http://127.0.0.1:18115), select the uploaded `examiner-board.png`, and choose **Suggest defects**. Accept or correct a suggestion and choose **Save** to keep it in the demo volume. Use `docker compose stop` in the same shell to pause the demo.
+Open the [local PCB preset](http://127.0.0.1:18115/?project=pcb), select the uploaded `examiner-board.png`, and choose **Suggest defects**. Accept or correct a suggestion and choose **Save** to keep it in the demo volume. Use `docker compose stop` in the same shell to pause the demo.
 
 ## What the checks establish
 

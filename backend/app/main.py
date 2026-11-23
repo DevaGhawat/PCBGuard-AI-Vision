@@ -18,14 +18,32 @@ from sqlalchemy.orm import Session
 from .inference import CLASSES, Detector, PredictionSet
 
 from .models import Base, StoredImage, Annotation, AnnotationBox, AnnotationSet, ImageMetadata, metadata, replace_annotations
+from .models import Project, ProjectDefinition, ProjectImage
 from .study import study_router, assignment_for, Trial
 from .validate_coco import validate_archive
 
 ExportScope = Literal["uploads", "completed-study", "all"]
 
 
-def export_images(scope: ExportScope):
-    query = select(StoredImage)
+def project_info(db: Session, project_id: str):
+    if project_id == "pcb":
+        return dict(id="pcb", name="PCB defects", categories=CLASSES)
+    project = db.get(Project, project_id)
+    if project is None:
+        raise HTTPException(404, "Project not found")
+    return dict(id=project.id, name=project.name, categories=project.categories)
+
+
+def project_images(project_id: str):
+    if project_id == "pcb":
+        return select(StoredImage).where(~StoredImage.id.in_(select(ProjectImage.image_id)))
+    return select(StoredImage).join(ProjectImage).where(ProjectImage.project_id == project_id)
+
+
+def export_images(scope: ExportScope, project_id: str):
+    if project_id != "pcb" and scope != "uploads":
+        raise HTTPException(422, "Study export scopes belong to the PCB preset")
+    query = project_images(project_id)
     if scope == "uploads":
         return query.where(~select(Trial.id).where(Trial.image_id == StoredImage.id).exists())
     if scope == "completed-study":
@@ -101,31 +119,54 @@ def create_app(
         return {"status": "ok"}
 
     @api.get("/api/model/readiness")
-    def model_readiness() -> dict[str, str]:
+    def model_readiness(project_id: str = "pcb") -> dict[str, str]:
+        if project_id != "pcb":
+            raise HTTPException(409, "AI suggestions are available only in the PCB preset.")
         return detector.verify()
 
+    @api.post("/api/projects", status_code=201)
+    def create_project(definition: ProjectDefinition):
+        with Session(engine) as db, db.begin():
+            project = Project(id=str(uuid4()), **definition.model_dump())
+            db.add(project)
+            return dict(id=project.id, **definition.model_dump())
+
+    @api.get("/api/projects")
+    def list_projects():
+        with Session(engine) as db:
+            return [dict(id=p.id, name=p.name, categories=p.categories)
+                    for p in db.scalars(select(Project).order_by(Project.name, Project.id))]
+
+    @api.get("/api/projects/{project_id}")
+    def read_project(project_id: str):
+        with Session(engine) as db:
+            return project_info(db, project_id)
+
     @api.get("/api/export/coco/preview")
-    def preview_export(scope: ExportScope = "uploads"):
-        images = export_images(scope).subquery()
+    def preview_export(scope: ExportScope = "uploads", project_id: str = "pcb"):
+        images = export_images(scope, project_id).subquery()
         counts = select(func.count(func.distinct(images.c.id)), func.count(Annotation.id)).select_from(
             images.outerjoin(Annotation, Annotation.image_id == images.c.id))
         with Session(engine) as db:
+            project_info(db, project_id)
             image_count, annotation_count = db.execute(counts).one()
         return {"scope": scope, "images": image_count, "annotations": annotation_count}
 
     @api.get("/api/export/coco")
-    def export_coco(scope: ExportScope = "uploads") -> StreamingResponse:
+    def export_coco(scope: ExportScope = "uploads", project_id: str = "pcb") -> StreamingResponse:
         package = SpooledTemporaryFile(max_size=8 * 1024 * 1024)
         coco = {
             "images": [], "annotations": [],
-            "categories": [{"id": i + 1, "name": name, "supercategory": "pcb_defect"}
-                           for i, name in enumerate(CLASSES)],
+            "categories": [],
         }
         try:
             with Session(engine) as session, session.begin(), ZipFile(package, "w", ZIP_DEFLATED) as archive:
                 # Explicit SQLite read transaction keeps images and labels in one snapshot.
                 session.connection().exec_driver_sql("BEGIN")
-                images = session.scalars(export_images(scope).order_by(StoredImage.id)).all()
+                categories = project_info(session, project_id)["categories"]
+                coco["categories"] = [{"id": i, "name": name, "supercategory": "pcb_defect" if project_id == "pcb" else "object"}
+                                      for i, name in enumerate(categories, 1)]
+                images = session.scalars(export_images(scope, project_id).order_by(StoredImage.id)).all()
                 for image_id, image in enumerate(images, 1):
                     path = storage / image.tested_path
                     if (path.suffix not in MEDIA_TYPES or path.resolve() != storage / image.id / ("tested" + path.suffix)
@@ -148,7 +189,7 @@ def create_app(
                             "area": box.width * box.height, "iscrowd": 0,
                         })
                 archive.writestr("annotations.json", json.dumps(coco, allow_nan=False))
-            image_count, annotation_count = validate_archive(package)
+            image_count, annotation_count = validate_archive(package, categories)
         except ValueError as exc:
             package.close()
             raise HTTPException(409, f"COCO export validation failed: {exc}") from exc
@@ -165,6 +206,8 @@ def create_app(
                 package.close()
 
         filename = "pcbguard-coco.zip" if scope == "uploads" else f"pcbguard-{scope}-coco.zip"
+        if project_id != "pcb":
+            filename = f"project-{project_id}-coco.zip"
         return StreamingResponse(chunks(), media_type="application/zip", headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
             "X-Export-Images": str(image_count), "X-Export-Annotations": str(annotation_count),
@@ -174,6 +217,7 @@ def create_app(
     def upload_image(
         image: Annotated[UploadFile, File()],
         reference: Annotated[UploadFile | None, File()] = None,
+        project_id: str = "pcb",
     ) -> ImageMetadata:
         tested_suffix, size = validate_image(image, "image", limit)
         image_id = str(uuid4())
@@ -191,7 +235,9 @@ def create_app(
             id=image_id, tested_path=tested_path, reference_path=reference_path,
             width=size[0], height=size[1], created_at=datetime.now(timezone.utc).isoformat(),
         )
-        result = metadata(row)
+        with Session(engine) as db:
+            project_info(db, project_id)
+        result = metadata(row, project_id)
         directory = storage / image_id
         directory.mkdir()
         try:
@@ -200,6 +246,9 @@ def create_app(
                     shutil.copyfileobj(upload.file, destination)
             with Session(engine) as session:
                 session.add(row)
+                if project_id != "pcb":
+                    session.flush()
+                    session.add(ProjectImage(image_id=image_id, project_id=project_id))
                 session.commit()
         except Exception:
             for relative, _ in files:
@@ -208,23 +257,26 @@ def create_app(
             raise
         return result
 
-    def get_image(image_id: UUID) -> StoredImage:
+    def get_image(image_id: UUID, project_id: str) -> StoredImage:
         with Session(engine) as session:
-            row = session.get(StoredImage, str(image_id))
+            row = session.scalar(project_images(project_id).where(StoredImage.id == str(image_id)))
         if row is None:
             raise HTTPException(404, "Image not found")
         return row
 
     @api.get("/api/images")
-    def list_images() -> list[ImageMetadata]:
+    def list_images(project_id: str = "pcb") -> list[ImageMetadata]:
         with Session(engine) as session:
-            return [metadata(row) for row in session.scalars(
-                select(StoredImage).where(~StoredImage.id.in_(select(Trial.image_id))).order_by(StoredImage.created_at.desc())
+            project_info(session, project_id)
+            return [metadata(row, project_id) for row in session.scalars(
+                export_images("uploads", project_id).order_by(StoredImage.created_at.desc())
             )]
 
     @api.post("/api/images/{image_id}/predict")
-    def predict(image_id: UUID) -> PredictionSet:
-        image = get_image(image_id)
+    def predict(image_id: UUID, project_id: str = "pcb") -> PredictionSet:
+        image = get_image(image_id, project_id)
+        if project_id != "pcb":
+            raise HTTPException(409, "AI suggestions are available only in the PCB preset.")
         with Session(engine) as session:
             trial = assignment_for(session, image.id)
             if trial:
@@ -233,8 +285,8 @@ def create_app(
         return detector.predict(image_id, storage / image.tested_path, image.width, image.height)
 
     @api.get("/api/images/{image_id}/annotations", response_model_exclude_none=True)
-    def read_annotations(image_id: UUID) -> AnnotationSet:
-        get_image(image_id)
+    def read_annotations(image_id: UUID, project_id: str = "pcb") -> AnnotationSet:
+        get_image(image_id, project_id)
         with Session(engine) as session:
             rows = session.scalars(select(Annotation).where(
                 Annotation.image_id == str(image_id)
@@ -242,21 +294,23 @@ def create_app(
             return AnnotationSet(annotations=[AnnotationBox.model_validate(row) for row in rows])
 
     @api.put("/api/images/{image_id}/annotations", response_model_exclude_none=True)
-    def save_annotations(image_id: UUID, payload: AnnotationSet) -> AnnotationSet:
-        image = get_image(image_id)
+    def save_annotations(image_id: UUID, payload: AnnotationSet, project_id: str = "pcb") -> AnnotationSet:
+        image = get_image(image_id, project_id)
         with Session(engine) as session, session.begin():
             if assignment_for(session, image.id):
                 raise HTTPException(409, "Use the study controls to record annotations.")
-            replace_annotations(session, image, payload)
+            if project_id != "pcb" and any(b.source == "ai" for b in payload.annotations):
+                raise HTTPException(422, "AI provenance is unavailable for custom projects")
+            replace_annotations(session, image, payload, category_count=len(project_info(session, project_id)["categories"]))
         return payload
 
     @api.get("/api/images/{image_id}")
-    def read_metadata(image_id: UUID) -> ImageMetadata:
-        return metadata(get_image(image_id))
+    def read_metadata(image_id: UUID, project_id: str = "pcb") -> ImageMetadata:
+        return metadata(get_image(image_id, project_id), project_id)
 
     @api.get("/api/images/{image_id}/{role}", response_class=FileResponse)
-    def read_image(image_id: UUID, role: Literal["tested", "reference"]) -> FileResponse:
-        row = get_image(image_id)
+    def read_image(image_id: UUID, role: Literal["tested", "reference"], project_id: str = "pcb") -> FileResponse:
+        row = get_image(image_id, project_id)
         relative = row.tested_path if role == "tested" else row.reference_path
         if relative is None or not (storage / relative).is_file():
             raise HTTPException(404, f"Stored {role} image not found")

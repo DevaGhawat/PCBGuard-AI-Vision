@@ -69,12 +69,12 @@ export function drawnBox(start: Point, end: Point, size: Size) {
     height: Math.abs(a.y - b.y),
   };
 }
-export function validBox(box: Box, size: Size): boolean {
+export function validBox(box: Box, size: Size, categoryCount = classes.length): boolean {
   return (
     [box.x, box.y, box.width, box.height].every(Number.isFinite) &&
     Number.isInteger(box.class_id) &&
     box.class_id >= 0 &&
-    box.class_id < 6 &&
+    box.class_id < categoryCount &&
     box.width >= 1 &&
     box.height >= 1 &&
     box.x >= 0 &&
@@ -89,9 +89,9 @@ export const emptyHistory = (): History => ({
   present: [],
   future: [],
 });
-export function commit(history: History, boxes: Box[], size: Size): History {
+export function commit(history: History, boxes: Box[], size: Size, categoryCount = classes.length): History {
   if (
-    !boxes.every((box) => validBox(box, size)) ||
+    !boxes.every((box) => validBox(box, size, categoryCount)) ||
     new Set(boxes.map((b) => b.id)).size !== boxes.length
   )
     return history;

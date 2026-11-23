@@ -25,7 +25,7 @@ def indexed(document: dict, field: str) -> dict[int, dict]:
     return result
 
 
-def validate_archive(source: str | Path | BinaryIO) -> tuple[int, int]:
+def validate_archive(source: str | Path | BinaryIO, expected_categories=CLASSES) -> tuple[int, int]:
     try:
         with ZipFile(source) as archive:
             members = set(archive.namelist())
@@ -35,8 +35,8 @@ def validate_archive(source: str | Path | BinaryIO) -> tuple[int, int]:
             if not isinstance(doc, dict):
                 raise ValueError("Expected a COCO object")
             categories = indexed(doc, "categories")
-            if {i: c.get("name") for i, c in categories.items()} != dict(enumerate(CLASSES, 1)):
-                raise ValueError("Incorrect six-class category mapping")
+            if {i: c.get("name") for i, c in categories.items()} != dict(enumerate(expected_categories, 1)):
+                raise ValueError("Incorrect project category mapping")
             images = indexed(doc, "images")
             annotations = indexed(doc, "annotations")
             expected = {"annotations.json"}
@@ -79,8 +79,10 @@ def validate_archive(source: str | Path | BinaryIO) -> tuple[int, int]:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--categories", nargs="+", default=CLASSES, help="Expected names in project order (default: PCB preset)")
+    args = parser.parse_args()
     try:
-        images, boxes = validate_archive(parser.parse_args().archive)
+        images, boxes = validate_archive(args.archive, args.categories)
     except ValueError as error:
         parser.exit(1, f"FAIL: {error}\n")
-    print(f"PASS: {images} images, {boxes} saved annotations, {len(CLASSES)} categories")
+    print(f"PASS: {images} images, {boxes} saved annotations, {len(args.categories)} categories")

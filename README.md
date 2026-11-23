@@ -2,7 +2,16 @@
 
 Project repository â€” [PCBGuard-AI-Vision](https://github.com/DevaGhawat/PCBGuard-AI-Vision).
 
-**Status** · The editor supports manual annotation and human review of live YOLO11n suggestions, with SQLite persistence and COCO ZIP export.
+PCBGuard is a local image annotation platform. Create a project with your own categories, draw bounding boxes on JPEG or PNG images, and export the saved dataset as a standard COCO ZIP. The optional PCB preset adds live suggestions from the six-class YOLO11n detector. The model evaluation and human-effort results apply to that preset.
+
+## Annotate a custom dataset
+
+1. Start the application with `docker compose up --build` and open [Projects](http://127.0.0.1:8080).
+2. Enter a project name and one category per line, in the order you want the IDs assigned. Select **Create project**. Names are trimmed, then spelling and capitalization are preserved. A project accepts 1–256 distinct categories.
+3. Upload a JPEG or PNG. Select **Class for new boxes** and draw. Select a box to move, resize, change its class or delete it. **Save** writes the current image's boxes to SQLite. To resume later, open the project and select the image under **Previously uploaded images**.
+4. Review the saved image and annotation counts, then select **Download COCO ZIP**. The archive contains this project's uploaded images and saved annotations. Editor class 0 maps to COCO category 1, continuing in the project's original category order. A zero-box image is included. For example, validate a two-category export with `python -m backend.app.validate_coco garden.zip --categories Leaf "Flower head"`.
+
+Custom projects work with no model weights. To use AI, open the [PCB defect preset](http://127.0.0.1:8080/?project=pcb). Its six labels and model are fixed. The stored PCB images and the separate study entry point at `/?study=1` retain their existing IDs.
 
 ## Run with Docker Compose
 
@@ -39,15 +48,15 @@ npm run dev --prefix frontend
 
 Open http://127.0.0.1:5173. Vite proxies `/api` requests to port 8000. Use Node 24 or a compatible current Node release.
 
-Upload a tested JPEG/PNG and optional reference. Choose a class and drag in Draw mode. Select mode supports moving boxes and resizing with corner handles. The annotation list selects boxes for class changes or deletion. Undo/Redo cover annotation edits. Pan mode moves the view, and zoom and Fit affect only display transforms. Coordinates remain original-image pixels. Resizes outside the image are rejected and moves are bounded.
+Open a project, then upload a JPEG/PNG and optional reference. Choose a class and drag in Draw mode. Select mode supports moving boxes and resizing with corner handles. The annotation list selects boxes for class changes or deletion. Undo/Redo cover annotation edits. Pan mode moves the view, and zoom and Fit affect only display transforms. Coordinates remain original-image pixels. Resizes outside the image are rejected and moves are bounded.
 
-In the ordinary editor, enclose the entire visible defect and check its outer edges against the reference when available. The canvas shows the width and height in original pixels while you draw or resize. **Inspect selected box** centers the box with its surroundings and activates the resize handles. **Fit** restores the full image. With focus on an annotation-list button, use ↑ or ↓ to review adjacent boxes.
+In the ordinary editor, enclose the entire visible object and check its outer edges against the reference when available. The canvas shows the width and height in original pixels while you draw or resize. **Inspect selected box** centers the box with its surroundings and activates the resize handles. **Fit** restores the full image. With focus on an annotation-list button, use ↑ or ↓ to review adjacent boxes.
 
 Boxes with exactly the same class and bounds get a dismissible duplicate warning. Both records remain available to save and export. Small boxes and partial overlaps alone do not trigger it. These aids address the extent mismatch seen in the completed study. Their effect on annotation quality requires a new prospective evaluation. [Study diagnostic](docs/STUDY_QUALITY_DIAGNOSTIC.md)
 
 Use Save to persist all annotations for the current image. Reload restores the last saved version. The previously uploaded images selector reopens images after browser refresh or backend restart. Unsaved edits trigger discard confirmation on reload or image replacement and a browser warning on refresh/close.
 
-Choose **Suggest defects** for the current tested image. Numbered dashed boxes correspond to the AI suggestions list with class and confidence. **Accept & edit** selects a suggestion as a normal box. Drag or resize it, or change its class before saving. **Reject** dismisses it for this review. Repeated requests keep accepted IDs and current dismissals. Reloading or reopening starts a new review. Only saved boxes enter the COCO ZIP. AI-origin boxes keep their `source: "ai"` and original suggestion UUID through correction, save and reload.
+In the PCB preset, choose **Suggest defects** for the current tested image. Numbered dashed boxes correspond to the AI suggestions list with class and confidence. **Accept & edit** selects a suggestion as a normal box. Drag or resize it, or change its class before saving. **Reject** dismisses it for this review. Repeated requests keep accepted IDs and current dismissals. Reloading or reopening starts a new review. Only saved boxes enter the COCO ZIP. AI-origin boxes keep their `source: "ai"` and original suggestion UUID through correction, save and reload.
 
 ```powershell
 npm test --prefix frontend
@@ -81,13 +90,17 @@ Open the interactive API docs at [localhost:8000/docs](http://127.0.0.1:8000/doc
 curl.exe -F "image=@tested.jpg" -F "reference=@reference.png" http://127.0.0.1:8000/api/images
 ```
 
+For a custom project, send `POST /api/projects` with `{"name":"Garden","categories":["Leaf","Flower head"]}`. Pass the returned UUID as `?project_id=<uuid>` on image, annotation, preview and export requests. Image URLs in responses already include the project. `GET /api/projects` lists custom projects and `GET /api/projects/{id}` returns the ordered labels. An image requested under another project returns 404. A custom project's prediction request returns 409 and leaves annotations available for manual editing.
+
+The unqualified endpoints still use the PCB preset. The new tables store custom project definitions and image membership. Existing image, annotation and study rows need no backfill. Project categories are fixed after creation. Use a fresh Compose project when trying this branch. An older application does not understand custom project membership and should use its original volume or a pre-upgrade backup.
+
 | Method | Endpoint | Result |
 |---|---|---|
 | GET | `/api/health` | Service status |
 | GET | `/api/model/readiness` | Verified CPU model status and digest, or error details when suggestions are unavailable |
 | POST | `/api/images` | `201` with ID, dimensions, creation timestamp, and image URLs |
 | GET | `/api/images/{image_id}` | Stored metadata and image URLs |
-| GET | `/api/images/{image_id}/tested` | Stored PCB image bytes |
+| GET | `/api/images/{image_id}/tested` | Original uploaded image bytes |
 | GET | `/api/images/{image_id}/reference` | Stored reference bytes, or `404` if absent |
 | POST | `/api/images/{image_id}/predict` | No request body. Returns `predictions`, `inference_ms` and `model_sha256` |
 
@@ -182,7 +195,7 @@ $env:PCBGUARD_PORT = '18117'
 docker compose up --build -d --wait
 ```
 
-1. Open the [submission editor](http://127.0.0.1:18117), upload each permitted image, annotate it, and choose **Save**. Check any zero-box images deliberately.
+1. For the six-class PCB export, open the [submission preset](http://127.0.0.1:18117/?project=pcb), upload each permitted image, annotate it, and choose **Save**. Check any zero-box images deliberately.
 2. Choose **Ordinary uploads** under **Export scope**. Compare the displayed image and saved-annotation counts to the intended submission. **Download COCO ZIP** downloads the tested JPEG/PNG bytes and saved boxes. Unsaved edits prompt for confirmation and stay local. If another client changes the counts, the editor refreshes the preview and asks you to review it again. Use a quiet project for the final export because equal counts can describe different edits.
 3. Save the ZIP privately. The following commands are an alternative to the browser download and validate the result with the same CPU backend image. Run them after saving, in the same PowerShell session. Each run uses a fresh local directory.
 
@@ -204,11 +217,11 @@ Compare the validator's image and annotation totals with the reviewed counts. Re
 |---|---|
 | `uploads` (default) | Ordinary uploads with no linked study session, including uploads with zero saved boxes |
 | `completed-study` | Tested images from completed sessions with their confirmed, saved boxes, including confirmed zero-box images |
-| `all` (explicit API-only compatibility option) | Every stored tested image, including unfinished study sessions. Only persisted annotations are exported. An unfinished image can appear empty. |
+| `all` (explicit API-only compatibility option) | Every PCB-preset image, including unfinished study sessions. Only persisted annotations are exported. An unfinished image can appear empty. |
 
 Before this milestone the unqualified download included every stored image. Callers needing the former membership must request `?scope=all`. Ordinary uploads retain the filename `pcbguard-coco.zip`. Explicit study and legacy downloads use `pcbguard-completed-study-coco.zip` and `pcbguard-all-coco.zip`. All three use the same ZIP layout. Unknown scopes return HTTP 422. The preview returns `scope`, `images` and `annotations`; the download headers `X-Export-Images` and `X-Export-Annotations` describe its own SQLite snapshot.
 
-COCO category IDs map from the editor IDs by adding one: 0 Open → 1 open, 1 Short → 2 short, 2 Mousebite → 3 mousebite, 3 Spur → 4 spur, 4 Copper → 5 copper, 5 Pin-hole → 6 pin-hole. Boxes use original-image `[x, y, width, height]`; area is width × height and iscrowd is 0. Image and annotation IDs are positive integers unique within each export. UUID filenames stay stable across exports. Images with no saved boxes are included with no annotations.
+For the PCB preset, COCO category IDs map from the editor IDs by adding one: 0 Open → 1 open, 1 Short → 2 short, 2 Mousebite → 3 mousebite, 3 Spur → 4 spur, 4 Copper → 5 copper, 5 Pin-hole → 6 pin-hole. Boxes use original-image `[x, y, width, height]`; area is width × height and iscrowd is 0. Image and annotation IDs are positive integers unique within each export. UUID filenames stay stable across exports. Images with no saved boxes are included with no annotations.
 
 The ZIP contains only `annotations.json` and `images/<upload-uuid>.jpg` or `.png`. References, AI proposals, study events, ground truth and database files are excluded. ZIP generation spills to a temporary file above 8 MiB; the browser buffers the download.
 

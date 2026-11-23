@@ -16,8 +16,8 @@ import {
   Point,
   Size,
   View,
-  classes,
-  colors,
+  classes as pcbClasses,
+  colors as palette,
   imagePoint,
   inspectionView,
   duplicateGroups,
@@ -28,6 +28,7 @@ import {
   undo,
   redo,
 } from "./annotations";
+import { Projects, type Project } from "./projects";
 import "./style.css";
 import { Metadata, studyMode, useStudy } from "./study";
 
@@ -40,7 +41,16 @@ function DuplicateWarning({ numbers }: { numbers: number[] }) {
   </p>;
 }
 
-function App() {
+const pcbPreset: Project = { id: "pcb", name: "PCB defect preset", categories: pcbClasses };
+
+function App({ project }: { project: Project }) {
+  const pcb = project.id === "pcb";
+  const classes = project.categories;
+  const colors = classes.map((_, i) => palette[i % palette.length]);
+  function apiPath(path: string) {
+    if (pcb) return path;
+    return path + (path.includes("?") ? "&" : "?") + "project_id=" + encodeURIComponent(project.id);
+  }
   const study = useStudy();
   const trial = study.session;
   const [referenceReady, setReferenceReady] = useState("");
@@ -69,7 +79,7 @@ function App() {
   const [size, setSize] = useState({ width: 700, height: 600 });
   const [draft, setDraft] = useState<Box | null>(null);
   const [resizing, setResizing] = useState<Size | null>(null);
-  const [status, setStatus] = useState("Upload a PCB image to begin");
+  const [status, setStatus] = useState("Upload an image to begin");
   const [editorBusy, setBusy] = useState(false);
   const busy = editorBusy || study.busy;
   const [aiProblem, setAiProblem] = useState<string>();
@@ -86,7 +96,7 @@ function App() {
     const controller = new AbortController();
     setPreview(null);
     setPreviewError(false);
-    fetch(`/api/export/coco/preview?scope=${exportScope}`, {signal: controller.signal, cache: "no-store"})
+    fetch(apiPath(`/api/export/coco/preview?scope=${exportScope}`), {signal: controller.signal, cache: "no-store"})
       .then(async response => {
         if (!response.ok) throw new Error();
         const counts = await response.json();
@@ -118,7 +128,7 @@ function App() {
       setStatus("Ready to annotate");
     };
     image.onerror = () =>
-      setError("Could not load the stored PCB image. Try uploading again.");
+      setError("Could not load the stored image. Try uploading again.");
     image.src = meta.image_url;
     return () => {
       image.onload = null;
@@ -127,7 +137,7 @@ function App() {
   }, [meta]);
   useEffect(() => {
     if (studyMode) return;
-    fetch("/api/model/readiness")
+    if (pcb) fetch("/api/model/readiness")
       .then(async (response) => {
         const body = await response.json();
         if (!response.ok || body.status !== "ready")
@@ -135,7 +145,7 @@ function App() {
         setAiProblem("");
       })
       .catch((e) => setAiProblem(e.message));
-    fetch("/api/images")
+    fetch(apiPath("/api/images"))
       .then(async (response) => {
         if (!response.ok) throw new Error("Could not list uploaded images");
         setImages(await response.json());
@@ -168,7 +178,7 @@ function App() {
     setBusy(true);
     setError("");
     try {
-      const response = await fetch(`/api/images/${image.id}/annotations`);
+      const response = await fetch(apiPath(`/api/images/${image.id}/annotations`));
       if (!response.ok) throw new Error(`Reload failed (${response.status})`);
       const data = await response.json();
       setMeta(image);
@@ -192,7 +202,7 @@ function App() {
     if (dirty && !window.confirm('You have unsaved changes. Download the selected scope with saved annotations only?')) return;
     setBusy(true); setError('');
     try {
-      const response = await fetch(`/api/export/coco?scope=${exportScope}`, {cache: "no-store"});
+      const response = await fetch(apiPath(`/api/export/coco?scope=${exportScope}`), {cache: "no-store"});
       if (!response.ok) {
         const body = await response.json().catch(() => null);
         throw new Error(body?.detail || `Export failed (${response.status}).`);
@@ -205,7 +215,7 @@ function App() {
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement('a');
       link.href = url;
-      link.download = exportScope === "uploads" ? "pcbguard-coco.zip" : "pcbguard-completed-study-coco.zip";
+      link.download = !pcb ? "project-" + project.id + "-coco.zip" : exportScope === "uploads" ? "pcbguard-coco.zip" : "pcbguard-completed-study-coco.zip";
       document.body.appendChild(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       setStatus('COCO ZIP downloaded');
@@ -218,7 +228,7 @@ function App() {
     setBusy(true);
     setError("");
     try {
-      const response = await fetch(`/api/images/${meta.id}/annotations`, {
+      const response = await fetch(apiPath(`/api/images/${meta.id}/annotations`), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ annotations: snapshot }),
@@ -236,13 +246,13 @@ function App() {
     }
   }
   async function suggest() {
-    if (!meta || busy) return;
+    if (!pcb || !meta || busy) return;
     if (studyMode) { study.event("suggest"); return; }
     setBusy(true);
     setError("");
     setStatus("Running defect detector…");
     try {
-      const response = await fetch(`/api/images/${meta.id}/predict`, { method: "POST" });
+      const response = await fetch(apiPath(`/api/images/${meta.id}/predict`), { method: "POST" });
       const body = await response.json();
       if (!response.ok) {
         if (response.status === 503) setAiProblem(body.detail || "CPU runtime unavailable.");
@@ -260,7 +270,7 @@ function App() {
   function accept({ confidence: _confidence, ...box }: Prediction) {
     if (!meta) return;
     if (studyMode) study.event("accept", {target: box.id});
-    else setHistory((h) => commit(h, [...h.present, { ...box, source: "ai" }], meta));
+    else setHistory((h) => commit(h, [...h.present, { ...box, source: "ai" }], meta, classes.length));
     setSelected(box.id);
     setMode("select");
   }
@@ -289,7 +299,7 @@ function App() {
     setError("");
     setStatus("Uploading images…");
     try {
-      const response = await fetch("/api/images", {
+      const response = await fetch(apiPath("/api/images"), {
         method: "POST",
         body: form,
       });
@@ -321,7 +331,7 @@ function App() {
     }
   }
   function update(box: Box) {
-    if (!meta || !validBox(box, meta)) {
+    if (!meta || !validBox(box, meta, classes.length)) {
       setError("Box must have positive dimensions and stay inside the image.");
       return;
     }
@@ -335,15 +345,15 @@ function App() {
       commit(
         h,
         h.present.map((b) => (b.id === box.id ? box : b)),
-        meta,
+        meta, classes.length,
       ),
     );
   }
   function finish() {
-    if (draft && meta && validBox(draft, meta)) {
+    if (draft && meta && validBox(draft, meta, classes.length)) {
       const box = { ...draft, id: crypto.randomUUID() };
       if (studyMode) study.event("draw", {box});
-      else setHistory((h) => commit(h, [...h.present, box], meta));
+      else setHistory((h) => commit(h, [...h.present, box], meta, classes.length));
       setSelected(box.id);
     }
     setDraft(null);
@@ -366,8 +376,9 @@ function App() {
         <div className="brand">
           PCB<span>Guard</span>
         </div>
-        <span>{studyMode ? "Annotation effort pilot" : "PCB annotation workspace"}</span>
-        {!studyMode && <a className="study-link" href="/?study=1">Open study</a>}
+        <span>{studyMode ? "Annotation effort pilot" : project.name}</span>
+        {!studyMode && <a className="study-link" href="/">Projects</a>}
+        {!studyMode && pcb && <a className="study-link" href="/?study=1">Open study</a>}
         <span className="local">
           {studyMode ? trial?.status ?? "Study setup" : dirty ? "Unsaved changes" : "No unsaved changes"}
         </span>
@@ -420,12 +431,12 @@ function App() {
           <button disabled={!meta || busy} onClick={() => meta && reopen(meta)}>
             Reload
           </button>
-          <label>Export scope
+          {pcb && <label>Export scope
             <select value={exportScope} disabled={busy} onChange={e => setExportScope(e.target.value)}>
               <option value="uploads">Ordinary uploads</option>
               <option value="completed-study">Completed study images</option>
             </select>
-          </label>
+          </label>}
           <p aria-live="polite" className="export-preview">
             {preview?.scope === exportScope ? `${preview.images} images · ${preview.annotations} saved annotations`
               : previewError ? "Export counts unavailable." : "Counting saved records…"}
@@ -433,10 +444,10 @@ function App() {
           {previewError && <button onClick={() => setRefreshPreview(n => n + 1)}>Retry export preview</button>}
           {exportScope === "completed-study" && <p>Keep study images private. Sharing requires permission.</p>}
           <button disabled={busy || preview?.scope !== exportScope} onClick={downloadCoco}>Download COCO ZIP</button>
-          <h2>Image pair</h2>
+          <h2>{pcb ? "Image pair" : "Upload image"}</h2>
           <form onSubmit={upload}>
             <label>
-              Tested PCB
+              {pcb ? "Tested PCB" : "Image"}
               <input
                 name="image"
                 type="file"
@@ -455,11 +466,11 @@ function App() {
               />
             </label>
             <button className="primary" disabled={busy}>
-              Open image pair
+              {pcb ? "Open image pair" : "Open image"}
             </button>
           </form></>}
           <div hidden={gated}>
-          <h2>Defect class</h2>
+          <h2>{pcb ? "Defect class" : "Category"}</h2>
           <label>
             Class for new boxes
             <select
@@ -478,7 +489,7 @@ function App() {
           </h2>
           <div className="annotation-list">
             {history.present.length === 0 && (
-              <p>Choose Draw, then drag over a defect.</p>
+              <p>Choose Draw, then drag over {pcb ? "a defect" : "an object"}.</p>
             )}
             {history.present.map((box, i) => (
               <button
@@ -550,7 +561,7 @@ function App() {
                       commit(
                         h,
                         h.present.filter((b) => b.id !== selected),
-                        meta,
+                        meta, classes.length,
                       ),
                     );
                   setSelected(null);
@@ -610,13 +621,13 @@ function App() {
             </div>
           </div>
           {!studyMode && <div className="extent-guide">
-            <span>Enclose the entire visible defect, including its outer edges.</span>
+            <span>Enclose the entire visible {pcb ? "defect" : "object"}, including its outer edges.</span>
             {extent && <strong>{resizing ? "Resizing" : draft ? "Drawing" : "Selected"} · {extent.width.toFixed(1)} × {extent.height.toFixed(1)} px</strong>}
           </div>}
           <div className="canvas" ref={host}>
             {!bitmap && (
               <div className="empty">
-                {meta ? "Loading image…" : "Your PCB inspection canvas"}
+                {meta ? "Loading image…" : "Image annotation canvas"}
                 <small>JPEG or PNG · paired reference optional</small>
               </div>
             )}
@@ -709,7 +720,7 @@ function App() {
                         height: node.height() * node.scaleY(),
                       };
                       node.scale({ x: 1, y: 1 });
-                      if (validBox(next, meta!)) update(next);
+                      if (validBox(next, meta!, classes.length)) update(next);
                       else {
                         node.position(box);
                         node.size(box);
@@ -759,7 +770,7 @@ function App() {
           )}
         </section>
         <aside className="reference" style={{visibility: gated ? "hidden" : undefined}}>
-          {(!studyMode || trial?.condition === "B") && <>
+          {pcb && (!studyMode || trial?.condition === "B") && <>
           <h2>AI suggestions</h2>
           {!studyMode && aiProblem === undefined && <p>Checking CPU model…</p>}
           {!studyMode && aiProblem && <p role="alert"><strong>AI suggestions unavailable.</strong> {aiProblem}
@@ -779,12 +790,12 @@ function App() {
             <img
               key={meta.id} onLoad={() => setReferenceReady(meta.id)}
               src={meta.reference_url}
-              alt="Defect-free PCB reference"
+              alt={pcb ? "Defect-free PCB reference" : "Reference image"}
               onError={() => setError("Could not load the reference image.")}
             />
           ) : (
             <p>
-              Upload a reference alongside the tested PCB to compare details.
+              Upload a reference alongside the image to compare details.
             </p>
           )}
           <p>
@@ -796,4 +807,8 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+const projectId = new URLSearchParams(location.search).get("project");
+createRoot(document.getElementById("root")!).render(
+  studyMode || projectId === "pcb" ? <App project={pcbPreset} /> :
+    <Projects id={projectId} editor={project => <App key={project.id} project={project} />} />,
+);

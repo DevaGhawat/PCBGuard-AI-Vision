@@ -75,6 +75,7 @@ def test_order_recovery_and_integrity(pilot, tmp_path):
     box = dict(id=str(uuid4()),class_id=0,x=0,y=0,width=10,height=10)
     event(c,running,"draw",box=dict(box,source="ai"),expected=422)
     event(c,running,"draw",box=dict(box,width=21),expected=422)
+    event(c,running,"draw",box=dict(box,class_id=6),expected=422)
     s = event(c,running,"draw",box=box)
     assert c.get("/api/study/next").json()["session"] == s
     s = event(c,s,"recover")

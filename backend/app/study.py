@@ -47,13 +47,17 @@ class Event(Base):
     class_change: Mapped[bool]
 
 
+class StudyBox(AnnotationBox):
+    class_id: int = Field(strict=True, ge=0, le=5)
+
+
 class Action(BaseModel):
     model_config = ConfigDict(extra="forbid")
     seq: int = Field(strict=True, ge=1)
     kind: Literal["start", "resume", "recover", "pause", "heartbeat", "draw", "edit", "delete",
                   "suggest", "accept", "reject", "undo", "redo", "complete"]
     elapsed_ms: int = Field(strict=True, ge=0)
-    box: AnnotationBox | None = None
+    box: StudyBox | None = None
     target: UUID | None = None
 
 

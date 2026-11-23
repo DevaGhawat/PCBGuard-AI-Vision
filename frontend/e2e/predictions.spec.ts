@@ -7,7 +7,7 @@ for (const real of [false, true]) {
     test.skip(real && process.env.PCBGUARD_REAL_AI !== "1", "Requires the verified local checkpoint");
     test.setTimeout(90000);
     if (!real) await page.route("**/api/model/readiness", route => route.fulfill({ json: {status:"ready"} }));
-    await page.goto("/");
+    await page.goto("/?project=pcb");
     let fixtureEmpty = false;
     if (real) {
       const path = fileURLToPath(new URL("../../tests/fixtures/examiner-board.png", import.meta.url));
