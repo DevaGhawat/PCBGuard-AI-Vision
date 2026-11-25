@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Stage,
@@ -21,6 +21,7 @@ import {
   imagePoint,
   inspectionView,
   duplicateGroups,
+  findLabelConflicts,
   drawnBox,
   validBox,
   emptyHistory,
@@ -42,6 +43,22 @@ function DuplicateWarning({ numbers }: { numbers: number[] }) {
 }
 
 const pcbPreset: Project = { id: "pcb", name: "PCB defect preset", categories: pcbClasses };
+
+const LabelConflictWarning = memo(function LabelConflictWarning({pending, classes}: {
+  pending: Prediction[]; classes: string[];
+}) {
+  const pairs = findLabelConflicts(pending);
+  if (!pairs.length) return null;
+  const numbers = new Map(pending.map((p, i) => [p.id, i + 1]));
+  const label = (p: Prediction) => `AI ${numbers.get(p.id)} · ${classes[p.class_id]} · ${Math.round(p.confidence * 100)}%`;
+  return <div className="conflict-warning" aria-live="polite">
+    <strong>Possible label conflict</strong>
+    <p>These suggestions cover nearly the same region. Review both labels.</p>
+    <ul>{pairs.map(([a, b]) =>
+      <li key={a.id + ":" + b.id}>{label(a)} / {label(b)}</li>
+    )}</ul>
+  </div>;
+});
 
 function App({ project }: { project: Project }) {
   const pcb = project.id === "pcb";
@@ -69,8 +86,9 @@ function App({ project }: { project: Project }) {
   const history = trial?.history ?? localHistory;
   const predictions = trial?.predictions ?? localPredictions;
   const rejected = trial?.rejected ?? localRejected;
-  const pending = predictions.filter((p) =>
-    !rejected.includes(p.id) && !history.present.some((box) => box.id === p.id));
+  const pending = useMemo(() => predictions.filter((p) =>
+    !rejected.includes(p.id) && !history.present.some((box) => box.id === p.id)),
+    [predictions, rejected, history.present]);
   const dirty = !studyMode && JSON.stringify(history.present) !== saved;
   const [selected, setSelected] = useState<string | null>(null);
   const [classId, setClassId] = useState(0);
@@ -788,6 +806,7 @@ function App({ project }: { project: Project }) {
           {(pcb || aiProblem === "") && <button disabled={!bitmap || busy || (!studyMode && aiProblem !== "")} onClick={suggest}>
             {pcb ? "Suggest defects" : "Suggest objects"}
           </button>}
+          {!pcb && <LabelConflictWarning pending={pending} classes={classes} />}
           {pending.map((p, i) => (
             <div className="suggestion" key={p.id}>
               <p>AI {i + 1} · {classes[p.class_id]} · {Math.round(100 * p.confidence)}%</p>

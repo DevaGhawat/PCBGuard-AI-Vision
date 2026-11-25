@@ -8,6 +8,32 @@ export type Box = {
   height: number;
 };
 export type Prediction = Box & { confidence: number };
+export const LABEL_CONFLICT_IOU = 0.85;
+
+/** Each unordered pair appears once, in stable suggestion-ID order. */
+export function findLabelConflicts(pending: readonly Prediction[]): [Prediction, Prediction][] {
+  const boxes = pending.filter(p => p && typeof p.id === "string" && p.id.length > 0 &&
+    Number.isInteger(p.class_id) && p.class_id >= 0 &&
+    Number.isFinite(p.confidence) && p.confidence >= 0 && p.confidence <= 1 &&
+    [p.x, p.y, p.width, p.height].every(Number.isFinite) &&
+    p.x >= 0 && p.y >= 0 && p.width > 0 && p.height > 0);
+  boxes.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const conflicts: [Prediction, Prediction][] = [];
+  for (let i = 0; i < boxes.length; i++) {
+    const a = boxes[i];
+    for (let j = i + 1; j < boxes.length; j++) {
+      const b = boxes[j];
+      if (a.class_id === b.class_id || a.id === b.id) continue;
+      const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+      const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+      if (width <= 0 || height <= 0) continue;
+      const intersection = width * height;
+      const union = a.width * a.height + b.width * b.height - intersection;
+      if (intersection / union >= LABEL_CONFLICT_IOU) conflicts.push([a, b]);
+    }
+  }
+  return conflicts;
+}
 export type Point = { x: number; y: number };
 export type View = Point & { scale: number };
 export type Size = { width: number; height: number };

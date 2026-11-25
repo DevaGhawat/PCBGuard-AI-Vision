@@ -107,6 +107,7 @@ test("timed study locks manual AI, resumes recorded edits and confirms both cond
   const corrected = (proposals[0].class_id + 1) % 6;
   await page.getByLabel("Selected box class").selectOption(String(corrected));
   for (const _ of proposals.slice(1)) await button("Reject").first().click();
+  await expect(page.getByText("No pending suggestions.", {exact:true})).toBeVisible();
   const reviewed = (await next()).session;
   expect(reviewed.history.present[0]).toMatchObject({class_id:corrected,source:"ai"});
   expect(reviewed.rejected).toHaveLength(proposals.length-1);

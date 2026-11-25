@@ -13,6 +13,10 @@ PCBGuard is a local image annotation platform. Create a project with your own ca
 
 For optional assistance, choose **Load AI assistant** in the project, then **Suggest objects** for the open image. Dashed boxes are proposals. Use **Accept & edit** to keep a proposal, resize it or correct its class. Use **Reject** to dismiss it. Draw anything the detector missed. **Save** persists reviewed and manually drawn boxes together. Editing and export also work without model weights.
 
+**Possible label conflict** lists two pending suggestions when their project labels differ and their bounding-box intersection over union (IoU) is at least 0.85. The AI numbers, labels and confidence scores identify the boxes to compare. Either can be accepted, edited or rejected independently. Resolving one removes the pair from the warning. Distinct objects can overlap, and missed objects produce no warning.
+
+This adds human review support only. The frozen pilot retains its original precision (0.6667), recall (0.8800) and micro-F1 (0.7586). The effect on annotation speed and final annotation quality requires prospective evaluation. [Pilot conflict analysis](docs/GENERIC_AI_ERROR_ANALYSIS.md)
+
 ## Enable generic AI suggestions
 
 Place the following verified assets in `model_weights/`. Docker Compose mounts that directory read-only. The evaluator's PowerShell setup commands link to the upstream downloads. [Asset sources and download commands](docs/OPEN_VOCABULARY_PILOT.md#reproduce-privately)

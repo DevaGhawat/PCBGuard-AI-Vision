@@ -4,6 +4,7 @@ import {
   drawnBox,
   validBox,
   duplicateGroups,
+  findLabelConflicts,
   inspectionView,
   emptyHistory,
   commit,
@@ -13,6 +14,35 @@ import {
 } from "./annotations";
 const size = { width: 640, height: 640 };
 const box: Box = { id: "a", class_id: 0, x: 120, y: 85, width: 42, height: 35 };
+describe("pending AI label conflicts", () => {
+  const dog = {...box, width: 100, height: 20, confidence: .55};
+  const cat = {...dog, id: "b", class_id: 1, x: dog.x + 1, confidence: .60};
+  it("flags Dog/Cat and Cup/Bottle with project-local IDs independent of confidence or input order", () => {
+    const cup = {...dog, id: "c", x: 0, class_id: 8, confidence: .44};
+    const bottle = {...cup, id: "d", width: 98, class_id: 17, confidence: .35};
+    const pending = Object.freeze([bottle, cat, cup, dog]);
+    expect(findLabelConflicts(pending)).toEqual([[dog, cat], [cup, bottle]]);
+    expect(findLabelConflicts([...pending].reverse())).toEqual([[dog, cat], [cup, bottle]]);
+    expect(pending).toEqual([bottle, cat, cup, dog]);
+  });
+  it("includes exactly .85 and excludes a slightly smaller overlap", () => {
+    const boundary = {...cat, x: dog.x, width: 85};
+    expect(findLabelConflicts([dog, boundary])).toEqual([[dog, boundary]]);
+    expect(findLabelConflicts([dog, {...boundary, width: 84.999}])).toEqual([]);
+  });
+  it("ignores same-class boxes, edge contact and a different-sized box with the same center", () => {
+    for (const other of [{...cat, class_id: dog.class_id}, {...cat, x: dog.x + dog.width},
+                          {...cat, width: 20, x: dog.x + 40}]) {
+      expect(findLabelConflicts([dog, other])).toEqual([]);
+    }
+  });
+  it("skips malformed or zero-area entries without losing valid pairs", () => {
+    for (const patch of [{width: 0}, {height: 0}, {width: -1}, {x: NaN}, {y: Infinity},
+                         {x: -1}, {height: undefined}, {class_id: -1}, {confidence: NaN}]) {
+      expect(findLabelConflicts([dog, cat, {...cat, id: "bad", ...patch} as typeof cat])).toEqual([[dog, cat]]);
+    }
+  });
+});
 describe("annotation review", () => {
   it("uses the active category count when editing history", () => {
     const seventh = { ...box, class_id: 6 };

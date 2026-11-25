@@ -14,6 +14,7 @@
 - [x] Support project-specific custom categories, manual editing and image-inclusive COCO export for arbitrary supported images. Retain the six-class PCB preset for AI assistance and the existing study. [Custom dataset workflow](README.md#annotate-a-custom-dataset)
 - [x] Evaluate optional YOLO-World suggestions offline on the three private generic COCO exports. [Pilot measurements and integration decision](docs/OPEN_VOCABULARY_PILOT.md)
 - [x] Replay the frozen pilot and review every FP and FN. Compare conflict warnings and suppression offline. [Post-hoc error analysis](docs/GENERIC_AI_ERROR_ANALYSIS.md)
+- [x] Display advisory cross-class overlap warnings for pending generic AI suggestions. Preserve independent review actions and saved-only export. [Editor workflow](README.md#annotate-a-custom-dataset)
 - [x] Integrate opt-in custom-category suggestions with serialized CPU inference, human review, manual fallback and project-scoped save/export. Verify the separate PCB preset and study workflows. [Generic AI setup](README.md#enable-generic-ai-suggestions)
 - [x] FastAPI health, validated single/pair upload, SQLite image metadata, and stored image retrieval.
   Verification before GitHub publication passed all 16 pytest tests, including the three dataset tests. Starlette emitted one TestClient deprecation warning.
