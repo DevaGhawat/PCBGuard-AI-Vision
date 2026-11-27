@@ -78,9 +78,17 @@ def test_concurrent_projects_switch_vocabulary_and_review(tmp_path, monkeypatch)
         assert c.put(a[0]+"/annotations", params=a[1], json=payload).status_code == 200
         assert c.get(a[0]+"/annotations", params=a[1]).json() == payload
         assert c.get(b[0]+"/annotations", params=b[1]).json() == {"annotations": []}
+        edit = f"/api/projects/{a[1]['project_id']}/categories"
+        assert c.patch(edit, json={"name": "Rabbit"}).is_success
+        assert c.patch(edit, json={"category_id": 1, "name": "Kitten"}).is_success
+        updated = ["Dog", "Kitten", "Bird", "Rabbit"]
+        assert c.get("/api/model/readiness", params=a[1]).json()["categories"] == updated
+        fresh = c.post(a[0]+"/predict", params=a[1]).json()
+        assert fresh["categories"] == updated and fresh["predictions"][0]["class_id"] == 1
+        assert len(loads) == 1
         with ZipFile(BytesIO(c.get("/api/export/coco", params=a[1]).content)) as z:
             doc = json.loads(z.read("annotations.json"))
-            assert [entry["name"] for entry in doc["categories"]] == animals
+            assert [entry["name"] for entry in doc["categories"]] == updated
             assert [(box["category_id"], box["bbox"]) for box in doc["annotations"]] == [
                 (1, [1, 3, 15, 10]), (3, [0, 1, 2, 5])]
 

@@ -9,8 +9,9 @@ test("conflicts follow pending suggestions across review, refresh, image and pro
   const next = await create("Another vocabulary", ["Leaf", "Seed"]);
   const file = fileURLToPath(new URL("../../tests/fixtures/examiner-board.png", import.meta.url));
   let overlap = true;
-  await page.route(/\/api\/model\/readiness\?project_id=/, route => route.fulfill({json: {status: "ready"}}));
-  await page.route(/\/predict\?project_id=/, route => route.fulfill({json: {predictions: [0, 1].map(i => ({
+  const categories = ["Cup", "Bottle"];
+  await page.route(/\/api\/model\/readiness\?project_id=/, route => route.fulfill({json: {status: "ready", categories}}));
+  await page.route(/\/predict\?project_id=/, route => route.fulfill({json: {categories, predictions: [0, 1].map(i => ({
     id: "5536af08-a78b-4a3b-930a-3121740d12f" + i, class_id: i, confidence: i ? .35 : .44,
     x: overlap ? i : 100*i, y: 0, width: 80, height: 60,
   }))}}));
@@ -59,6 +60,61 @@ test("conflicts follow pending suggestions across review, refresh, image and pro
   await expect(warning).toHaveCount(0);
 });
 
+test("category edits retain reviewed boxes and invalidate pending and in-flight suggestions", async ({page, request}) => {
+  const categories = ["Leaf", "Bud"];
+  const project = await (await request.post("/api/projects", {data: {name: "Garden review", categories}})).json();
+  const scope = "?project_id=" + project.id;
+  const labels = async () => (await (await request.get("/api/projects/" + project.id)).json()).categories;
+  await page.route("**/api/model/readiness" + scope, async route =>
+    route.fulfill({json: {status: "ready", categories: await labels()}}));
+  let hold: Promise<void> | undefined;
+  let release!: () => void;
+  await page.route("**/predict" + scope, async route => {
+    const vocabulary = await labels();
+    if (hold) await hold;
+    await route.fulfill({json: {categories: vocabulary, predictions: [0, 1].map(i => ({
+      id: "5536af08-a78b-4a3b-930a-3121740d12f" + i, class_id: i, confidence: .8,
+      x: 1 + 20*i, y: 2, width: 10, height: 10,
+    }))}});
+  });
+  await page.goto("/?project=" + project.id);
+  await page.locator("input[name=image]").setInputFiles(fileURLToPath(new URL("../../tests/fixtures/examiner-board.png", import.meta.url)));
+  await page.getByRole("button", {name: "Open image", exact: true}).click();
+  const load = page.getByRole("button", {name: "Load AI assistant"});
+  const suggest = page.getByRole("button", {name: "Suggest objects"});
+  await load.click();
+  await suggest.click();
+  const proposals = page.locator(".suggestion");
+  await proposals.first().getByRole("button", {name: "Accept & edit"}).click();
+  await expect(proposals).toHaveCount(1);
+  hold = new Promise<void>(resolve => { release = resolve; });
+  const fetching = page.waitForRequest("**/predict" + scope);
+  await suggest.click();
+  await fetching;
+  await page.getByText("Manage categories", {exact: true}).click();
+  await page.getByLabel("Category to edit").selectOption("0");
+  await expect(page.getByText(/Renaming changes the label/)).toBeVisible();
+  await page.getByLabel("Category name", {exact: true}).fill("Foliage");
+  await page.getByRole("button", {name: "Rename category"}).click();
+  await expect(load).toBeVisible();
+  release();
+  await expect(proposals).toHaveCount(0);
+  await expect(page.locator(".annotation")).toContainText("Foliage");
+  await expect(page.locator(".local")).toHaveText("Unsaved changes");
+  const secondTab = await page.context().newPage();
+  await secondTab.goto("/?project=" + project.id);
+  const otherLabels = secondTab.getByLabel("Class for new boxes").locator("option");
+  await expect(otherLabels).toHaveText(["Foliage", "Bud"]);
+  await page.getByText("Manage categories", {exact: true}).click();
+  await page.getByLabel("Category name", {exact: true}).fill("Flower");
+  await page.getByRole("button", {name: "Add category"}).click();
+  await expect(page.getByLabel("Class for new boxes").locator("option")).toHaveText(["Foliage","Bud","Flower"]);
+  await expect(otherLabels).toHaveText(["Foliage", "Bud", "Flower"]);
+  await load.click();
+  await suggest.click();
+  await expect(proposals).toContainText("Bud");
+});
+
 for (const real of [false, true]) {
   test(`review custom suggestions alongside manual boxes (${real ? "real CPU" : "fixture"})`, async ({page, request}) => {
     const photo = process.env.PCBGUARD_WORLD_SMOKE_IMAGE;
@@ -68,8 +124,8 @@ for (const real of [false, true]) {
     const project = await (await request.post("/api/projects", {data: {name: "Animal review", categories}})).json();
     const scope = "?project_id=" + project.id;
     if (!real) {
-      await page.route("**/api/model/readiness" + scope, route => route.fulfill({json: {status: "ready"}}));
-      await page.route(/\/predict\?project_id=/, route => route.fulfill({json: {predictions: [0, 1].map(i => ({
+      await page.route("**/api/model/readiness" + scope, route => route.fulfill({json: {status: "ready", categories}}));
+      await page.route(/\/predict\?project_id=/, route => route.fulfill({json: {categories, predictions: [0, 1].map(i => ({
         id: "5536af08-a78b-4a3b-930a-3121740d12f" + i, class_id: i, confidence: .85,
         x: i, y: 0, width: 80, height: 60,
       }))}}));

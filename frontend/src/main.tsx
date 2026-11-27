@@ -31,7 +31,7 @@ import {
   undo,
   redo,
 } from "./annotations";
-import { Projects, type Project } from "./projects";
+import { CategoryManager, Projects, type Project } from "./projects";
 import "./style.css";
 import { Metadata, studyMode, useStudy } from "./study";
 
@@ -62,7 +62,8 @@ const LabelConflictWarning = memo(function LabelConflictWarning({pending, classe
   </div>;
 });
 
-function App({ project }: { project: Project }) {
+function App({ project: initialProject }: { project: Project }) {
+  const [project, setProject] = useState(initialProject);
   const pcb = project.id === "pcb";
   const classes = project.categories;
   const colors = classes.map((_, i) => palette[i % palette.length]);
@@ -101,7 +102,10 @@ function App({ project }: { project: Project }) {
   const [resizing, setResizing] = useState<Size | null>(null);
   const [status, setStatus] = useState("Upload an image to begin");
   const [editorBusy, setBusy] = useState(false);
-  const busy = editorBusy || study.busy;
+  const [suggesting, setSuggesting] = useState(false);
+  const busy = editorBusy || study.busy || suggesting;
+  const aiVocabulary = useRef(new AbortController());
+  const categoryChannel = useRef<BroadcastChannel | null>(null);
   const [aiProblem, setAiProblem] = useState<string>();
   const [aiRequested, setAiRequested] = useState(pcb);
   const [error, setError] = useState("");
@@ -156,17 +160,59 @@ function App({ project }: { project: Project }) {
       image.onerror = null;
     };
   }, [meta]);
+  function categoriesUpdated(updated: Project) {
+    aiVocabulary.current.abort();
+    aiVocabulary.current = new AbortController();
+    setProject(updated);
+    setPredictions([]); setRejected([]); setSuggesting(false);
+    setAiRequested(false); setAiProblem(undefined); setError("");
+    setStatus("Categories updated. Load the AI assistant to use these labels.");
+  }
+  function checkVocabulary(labels: string[]) {
+    if (pcb) return true;
+    if (!Array.isArray(labels)) throw new Error("The assistant did not report its categories.");
+    if (JSON.stringify(labels) === JSON.stringify(classes)) return true;
+    categoriesUpdated({ ...project, categories: labels });
+    return false;
+  }
+  useEffect(() => {
+    if (pcb) return;
+    const channel = new BroadcastChannel("pcbguard-categories-" + project.id);
+    categoryChannel.current = channel;
+    let refresh: AbortController | undefined;
+    async function refreshCategories() {
+      refresh?.abort();
+      refresh = new AbortController();
+      const { signal } = refresh;
+      try {
+        const response = await fetch("/api/projects/" + project.id, {cache: "no-store", signal});
+        if (!response.ok) throw new Error();
+        const current: Project = await response.json();
+        if (!signal.aborted && JSON.stringify(current.categories) !== JSON.stringify(classes)) categoriesUpdated(current);
+      } catch {
+        if (!signal.aborted) setError("Could not refresh project categories.");
+      }
+    }
+    channel.onmessage = refreshCategories;
+    window.addEventListener("focus", refreshCategories);
+    return () => {
+      refresh?.abort(); channel.close(); categoryChannel.current = null;
+      window.removeEventListener("focus", refreshCategories);
+    };
+  }, [project]);
   async function loadAssistant() {
+    const { signal } = aiVocabulary.current;
     setAiRequested(true);
     setAiProblem(undefined);
     try {
-      const response = await fetch(apiPath("/api/model/readiness"), {cache: "no-store"});
+      const response = await fetch(apiPath("/api/model/readiness"), {cache: "no-store", signal});
       const body = await response.json();
+      if (signal.aborted) return;
       if (!response.ok || body.status !== "ready")
         throw new Error(body.detail || "Could not verify the CPU model.");
-      setAiProblem("");
+      if (checkVocabulary(body.categories)) setAiProblem("");
     } catch (e) {
-      setAiProblem(e instanceof Error ? e.message : "Could not verify the CPU model.");
+      if (!signal.aborted) setAiProblem(e instanceof Error ? e.message : "Could not verify the CPU model.");
     }
   }
   useEffect(() => {
@@ -275,24 +321,28 @@ function App({ project }: { project: Project }) {
   async function suggest() {
     if (!meta || busy) return;
     if (studyMode) { study.event("suggest"); return; }
-    setBusy(true);
+    const { signal } = aiVocabulary.current;
+    setSuggesting(true);
     setError("");
     setStatus(pcb ? "Running defect detector…" : "Finding objects with YOLO-World…");
     try {
-      const response = await fetch(apiPath(`/api/images/${meta.id}/predict`), { method: "POST" });
+      const response = await fetch(apiPath(`/api/images/${meta.id}/predict`), { method: "POST", signal });
       const body = await response.json();
+      if (signal.aborted) return;
       if (!response.ok) {
         if (response.status === 503) setAiProblem(body.detail || "CPU runtime unavailable.");
         throw new Error(body.detail || `Inference failed (${response.status})`);
       }
+      if (!checkVocabulary(body.categories)) return;
       setPredictions(body.predictions);
       setStatus(body.predictions.length ? `Detector returned ${body.predictions.length} suggestions`
         : pcb ? "No defects suggested" : "No objects suggested");
     } catch (e) {
+      if (signal.aborted) return;
       setStatus("Inference failed");
       setError(e instanceof Error ? e.message : "Inference unavailable");
     } finally {
-      setBusy(false);
+      if (!signal.aborted) setSuggesting(false);
     }
   }
   function accept({ confidence: _confidence, ...box }: Prediction) {
@@ -802,6 +852,10 @@ function App({ project }: { project: Project }) {
           )}
         </section>
         <aside className="reference" style={{visibility: gated ? "hidden" : undefined}}>
+          {!pcb && <CategoryManager key={JSON.stringify(classes)} project={project} updated={p => {
+            categoryChannel.current?.postMessage("changed");
+            categoriesUpdated(p);
+          }} />}
           {(!studyMode || trial?.condition === "B") && <>
           <h2>AI suggestions</h2>
           {!pcb && !aiRequested && <button onClick={loadAssistant}>Load AI assistant</button>}

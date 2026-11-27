@@ -28,6 +28,13 @@ class ProjectImage(Base):
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
+class CategoryEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Name
+    category_id: int | None = Field(default=None, strict=True, ge=0)
+    expected_categories: list[Name] | None = Field(default=None, min_length=1, max_length=256)
+
+
 class ProjectDefinition(BaseModel):
     name: Name
     categories: list[Name] = Field(min_length=1, max_length=256)

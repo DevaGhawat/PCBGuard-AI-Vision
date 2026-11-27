@@ -18,6 +18,10 @@ WORLD_SHA256 = "9b2c17ab6124a913e9b3a5c170617920d91b0f01111a8479da69f00e2cf27792
 CLIP_SHA256 = "40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af"
 
 
+class WorldPredictionSet(PredictionSet):
+    categories: tuple[str, ...]
+
+
 def verified_file(path: Path, digest: str) -> str:
     if not path.is_file():
         raise HTTPException(503, f"YOLO-World requires the local {path.name} file. Check the model weights directory.")
@@ -78,7 +82,7 @@ class WorldDetector:
                     self._infer(UUID(int=0), probe, labels)
         return {"status": "ready", "device": "cpu", "model_sha256": WORLD_SHA256}
 
-    def predict(self, image_id: UUID, path: Path, size: tuple[int, int], categories: list[str]) -> PredictionSet:
+    def predict(self, image_id: UUID, path: Path, size: tuple[int, int], categories: list[str]) -> WorldPredictionSet:
         if not path.is_file():
             raise HTTPException(409, "Stored image is missing.")
         try:
@@ -103,7 +107,8 @@ class WorldDetector:
             elapsed = (perf_counter()-started)*1000
             boxes = project_predictions(result, image_id, image.size, labels)
             self.active_labels = labels
-            return PredictionSet(predictions=boxes, inference_ms=elapsed, model_sha256=WORLD_SHA256)
+            return WorldPredictionSet(predictions=boxes, inference_ms=elapsed, model_sha256=WORLD_SHA256,
+                                      categories=labels)
         except HTTPException:
             self.active_labels = None
             raise

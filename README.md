@@ -13,6 +13,8 @@ PCBGuard is a local image annotation platform. Create a project with your own ca
 
 For optional assistance, choose **Load AI assistant** in the project, then **Suggest objects** for the open image. Dashed boxes are proposals. Use **Accept & edit** to keep a proposal, resize it or correct its class. Use **Reject** to dismiss it. Draw anything the detector missed. **Save** persists reviewed and manually drawn boxes together. Editing and export also work without model weights.
 
+In an existing custom project, open **Manage categories**. **Add category** appends a label. To rename one, choose it under **Category to edit**, enter the new name and select **Rename category**. Every box with that ID immediately displays the new name, including in future COCO exports. Pending suggestions clear and the assistant requires **Load AI assistant** again. Saved boxes, unsaved reviewed boxes and undo history keep their IDs.
+
 **Possible label conflict** lists two pending suggestions when their project labels differ and their bounding-box intersection over union (IoU) is at least 0.85. The AI numbers, labels and confidence scores identify the boxes to compare. Either can be accepted, edited or rejected independently. Resolving one removes the pair from the warning. Distinct objects can overlap, and missed objects produce no warning.
 
 This adds human review support only. The frozen pilot retains its original precision (0.6667), recall (0.8800) and micro-F1 (0.7586). The effect on annotation speed and final annotation quality requires prospective evaluation. [Pilot conflict analysis](docs/GENERIC_AI_ERROR_ANALYSIS.md)
@@ -121,7 +123,9 @@ For a custom project, send `POST /api/projects` with `{"name":"Garden","categori
 
 Both detectors return `predictions`, `inference_ms` and their own `model_sha256`. Generic timing covers the CPU predict call after model and vocabulary preparation. Proposals include an image-, model- and vocabulary-specific UUID, confidence and original-pixel bounds. The adapter validates the returned names, dimensions, class and geometry before responding. It omits subpixel extents that the save API cannot represent. Prediction and readiness write no annotations.
 
-The unqualified endpoints still use the PCB preset. The new tables store custom project definitions and image membership. Existing image, annotation and study rows need no backfill. Project categories are fixed after creation. Use a fresh Compose project when trying this branch. An older application does not understand custom project membership and should use its original volume or a pre-upgrade backup.
+`PATCH /api/projects/{id}/categories` accepts `{"name":"Stem"}` to append or `{"category_id":1,"name":"Blossom"}` to rename a zero-based ID. It returns the updated project. The editor includes the optional `expected_categories` array, so a concurrent edit to a different vocabulary returns HTTP 409. Invalid IDs, duplicate names (case-insensitive), empty names and limit violations return 422. The PCB preset returns 403. Custom readiness and prediction responses include the ordered `categories` used by YOLO-World.
+
+The unqualified endpoints still use the PCB preset. The project tables store custom project definitions and image membership. Existing image, annotation and study rows need no backfill. An older application does not understand custom project membership and should use its original volume or a pre-upgrade backup.
 
 | Method | Endpoint | Result |
 |---|---|---|

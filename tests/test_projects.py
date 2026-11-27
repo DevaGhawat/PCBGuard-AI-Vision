@@ -118,3 +118,39 @@ def test_existing_pcb_database_keeps_category_ids(tmp_path):
         assert validate_archive(archive) == (1, 1)
         with ZipFile(archive) as package:
             assert json.loads(package.read("annotations.json"))["annotations"][0]["category_id"] == 6
+
+
+def test_edit_categories_preserves_ids_annotations_and_exports(tmp_path):
+    settings = dict(database_url=f"sqlite:///{tmp_path.as_posix()}/labels.db", upload_dir=tmp_path/"uploads")
+    with TestClient(create_app(**settings)) as c:
+        project = c.post("/api/projects", json={"name": "Garden", "categories": ["Leaf", "Bud"]}).json()
+        url = "/api/projects/" + project["id"]
+        edit = url + "/categories"
+        scope = {"project_id": project["id"]}
+        image = c.post("/api/images", params=scope, files={"image": ("garden.png", pixels("PNG"))}).json()
+        annotations = f"/api/images/{image['id']}/annotations"
+        box = dict(id=str(uuid4()), class_id=1, x=1, y=2, width=3, height=4, source="ai")
+        assert c.put(annotations, params=scope, json={"annotations": [box]}).is_success
+        assert c.patch(edit, json={"name": " Flower "}).json()["categories"] == ["Leaf", "Bud", "Flower"]
+        assert c.patch(edit, json={"category_id": 1, "name": "Shoot"}).json()["categories"] == ["Leaf", "Shoot", "Flower"]
+        assert c.patch(edit, json={"name": "Lost update", "category_id": 1,
+                                   "expected_categories": project["categories"]}).status_code == 409
+        for change in ({"name": "  "}, {"name": "x"*121}, {"name": " leaf "},
+                       {"name": "FLOWER", "category_id": 1}, {"name": "x", "category_id": -1},
+                       {"name": "x", "category_id": 3}, {"categories": ["Flower", "Shoot", "Leaf"]}):
+            assert c.patch(edit, json=change).status_code == 422
+        assert c.patch("/api/projects/pcb/categories", json={"name": "Extra"}).status_code == 403
+        assert c.get("/api/projects/pcb").json()["categories"] == list(CLASSES)
+        assert c.patch("/api/projects/missing/categories", json={"name": "Extra"}).status_code == 404
+        full = c.post("/api/projects", json={"name": "Full", "categories": [str(i) for i in range(256)]}).json()
+        assert c.patch(f"/api/projects/{full['id']}/categories", json={"name": "Extra"}).status_code == 422
+    with TestClient(create_app(**settings)) as c:
+        labels = ["Leaf", "Shoot", "Flower"]
+        assert c.get(url).json()["categories"] == labels
+        assert c.get(annotations, params=scope).json() == {"annotations": [box]}
+        archive = BytesIO(c.get("/api/export/coco", params=scope).content)
+        assert validate_archive(archive, labels) == (1, 1)
+        with ZipFile(archive) as package:
+            doc = json.loads(package.read("annotations.json"))
+            assert [(x["id"], x["name"]) for x in doc["categories"]] == list(enumerate(labels, 1))
+            assert doc["annotations"][0]["category_id"] == 2

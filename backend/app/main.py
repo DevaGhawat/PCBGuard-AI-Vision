@@ -12,14 +12,15 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import ValidationError
 from PIL import Image
 from sqlalchemy import create_engine, func, make_url, select
 from sqlalchemy.orm import Session
 from .inference import CLASSES, Detector, PredictionSet
-from .world_inference import WorldDetector
+from .world_inference import WorldDetector, WorldPredictionSet
 
 from .models import Base, StoredImage, Annotation, AnnotationBox, AnnotationSet, ImageMetadata, metadata, replace_annotations
-from .models import Project, ProjectDefinition, ProjectImage
+from .models import CategoryEdit, Project, ProjectDefinition, ProjectImage
 from .study import study_router, assignment_for, Trial
 from .validate_coco import validate_archive
 
@@ -121,11 +122,11 @@ def create_app(
         return {"status": "ok"}
 
     @api.get("/api/model/readiness")
-    def model_readiness(project_id: str = "pcb") -> dict[str, str]:
+    def model_readiness(project_id: str = "pcb") -> dict[str, str | list[str]]:
         if project_id != "pcb":
             with Session(engine) as session:
                 labels = project_info(session, project_id)["categories"]
-            return world.verify(labels)
+            return {**world.verify(labels), "categories": labels}
         return detector.verify()
 
     @api.post("/api/projects", status_code=201)
@@ -145,6 +146,31 @@ def create_app(
     def read_project(project_id: str):
         with Session(engine) as db:
             return project_info(db, project_id)
+
+    @api.patch("/api/projects/{project_id}/categories")
+    def edit_category(project_id: str, edit: CategoryEdit):
+        if project_id == "pcb":
+            raise HTTPException(403, "The PCB preset has fixed categories.")
+        with Session(engine) as db, db.begin():
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            project = db.get(Project, project_id)
+            if project is None:
+                raise HTTPException(404, "Project not found")
+            labels = list(project.categories)
+            if edit.expected_categories is not None and labels != edit.expected_categories:
+                raise HTTPException(409, "Categories changed in another session. Reload the project before editing.")
+            if edit.category_id is None:
+                labels.append(edit.name)
+            elif edit.category_id < len(labels):
+                labels[edit.category_id] = edit.name
+            else:
+                raise HTTPException(422, "Category ID is outside this project's category list.")
+            try:
+                definition = ProjectDefinition(name=project.name, categories=labels)
+            except ValidationError as exc:
+                raise HTTPException(422, exc.errors()[0]["msg"]) from exc
+            project.categories = definition.categories
+            return dict(id=project.id, **definition.model_dump())
 
     @api.get("/api/export/coco/preview")
     def preview_export(scope: ExportScope = "uploads", project_id: str = "pcb"):
@@ -277,7 +303,7 @@ def create_app(
             )]
 
     @api.post("/api/images/{image_id}/predict")
-    def predict(image_id: UUID, project_id: str = "pcb") -> PredictionSet:
+    def predict(image_id: UUID, project_id: str = "pcb") -> WorldPredictionSet | PredictionSet:
         image = get_image(image_id, project_id)
         if project_id != "pcb":
             with Session(engine) as session:
