@@ -13,9 +13,7 @@ from fastapi import HTTPException
 from PIL import Image
 
 from .inference import Prediction, PredictionSet
-
-WORLD_SHA256 = "9b2c17ab6124a913e9b3a5c170617920d91b0f01111a8479da69f00e2cf27792"
-CLIP_SHA256 = "40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af"
+from .provision_models import CLIP_SHA256, WORLD_SHA256
 
 
 class WorldPredictionSet(PredictionSet):
@@ -32,6 +30,8 @@ def verified_file(path: Path, digest: str) -> str:
 
 
 def load_world(detector_path: Path, encoder_path: Path):
+    if os.getenv("GENERIC_AI_MODE") == "manual":
+        raise HTTPException(503, "Generic AI is disabled by GENERIC_AI_MODE=manual.")
     detector = verified_file(detector_path, WORLD_SHA256)
     encoder = verified_file(encoder_path, CLIP_SHA256)
     # Check CLIP before Ultralytics can attempt optional dependency installation.

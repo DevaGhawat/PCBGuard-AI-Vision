@@ -1,20 +1,37 @@
+x-world-environment: &world-environment
+  GENERIC_AI_MODE: ${GENERIC_AI_MODE:-auto}
+  WORLD_MODEL_PATH: ${WORLD_MODEL_PATH:-/model-cache/yolov8s-worldv2.pt}
+  WORLD_CLIP_PATH: ${WORLD_CLIP_PATH:-/model-cache/ViT-B-32.pt}
+
 services:
+  model-provision:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: provision
+    environment: *world-environment
+    volumes:
+      - generic-models:/model-cache
+      - ./model_weights:/models:ro
   backend:
     build:
       context: .
       dockerfile: backend/Dockerfile
     environment:
+      <<: *world-environment
       DATABASE_URL: sqlite:////data/pcbguard.db
       UPLOAD_DIR: /data/uploads
       MAX_UPLOAD_MB: "25"
       STUDY_INPUT_DIR: /study
       MODEL_PATH: ${MODEL_PATH:-/models/best.pt}
-      WORLD_MODEL_PATH: ${WORLD_MODEL_PATH:-/models/yolov8s-worldv2.pt}
-      WORLD_CLIP_PATH: ${WORLD_CLIP_PATH:-/models/ViT-B-32.pt}
+    depends_on:
+      model-provision:
+        condition: service_completed_successfully
     volumes:
       - pcbguard-data:/data
       - "${PCBGUARD_STUDY_INPUT_DIR:-./storage/study-inputs}:/study:ro"
       - ./model_weights:/models:ro
+      - generic-models:/model-cache:ro
     healthcheck:
       test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=2).close()"]
       interval: 5s
@@ -37,3 +54,4 @@ services:
 
 volumes:
   pcbguard-data:
+  generic-models:

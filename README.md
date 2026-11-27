@@ -21,7 +21,7 @@ This adds human review support only. The frozen pilot retains its original preci
 
 ## Enable generic AI suggestions
 
-Place the following verified assets in `model_weights/`. Docker Compose mounts that directory read-only. The evaluator's PowerShell setup commands link to the upstream downloads. [Asset sources and download commands](docs/OPEN_VOCABULARY_PILOT.md#reproduce-privately)
+From a fresh clone run `docker compose up --build`. The one-shot `model-provision` service downloads the public detector and encoder (about 362 MiB combined) from their upstream URLs into the project's `generic-models` named volume. It checks SHA-256 before publishing each file and exits successfully before the backend starts. The backend mounts the cache read-only. In a custom project, choose **Load AI assistant**, then **Suggest objects**. [Upstream assets and manual download commands](docs/OPEN_VOCABULARY_PILOT.md#reproduce-privately)
 
 | File | Purpose | Required SHA-256 |
 |---|---|---|
@@ -36,7 +36,17 @@ $env:YOLO_OFFLINE = 'true'
 $env:YOLO_AUTOINSTALL = 'false'
 ```
 
-Optional `WORLD_MODEL_PATH` and `WORLD_CLIP_PATH` select the asset paths (inside the container for Compose). A missing file, wrong digest or unavailable runtime returns HTTP 503. Fix the local setup and choose **Retry loading assistant**. The first load verifies both hashes, encodes the ordered category names and runs a blank probe. Each backend process keeps one generic model. It serializes vocabulary changes and predictions, so concurrent projects can queue. The current vocabulary is reused between requests.
+By default, each startup through Compose checks the cached bytes. A valid cache needs no model download. A missing or corrupt default file triggers up to three streamed download attempts with a 60-second socket timeout and backoff. The service writes a temporary file on the cache volume and atomically replaces the destination after the hash matches. On failure, inspect `docker compose logs model-provision`, correct the cause, and rerun `docker compose up --build`. At first inference load the backend independently verifies the files, encodes the ordered category names and runs a blank probe. Each process keeps one generic model and serializes vocabulary changes and predictions.
+
+### Offline, explicit files and manual annotation
+
+Set one of these modes in the checkout's `.env` or in the shell before starting Compose. An offline machine needs the application images built or imported in advance.
+
+- **Verified assets already cached:** set `GENERIC_AI_MODE=offline` and run `docker compose up --no-build --pull never`. Missing or corrupt assets stop startup with the failing path and reason.
+- **Bring your own verified files:** place the two files in `model_weights/`. Set `WORLD_MODEL_PATH=/models/yolov8s-worldv2.pt` and `WORLD_CLIP_PATH=/models/ViT-B-32.pt`. Either override works independently. Paths are inside the containers. Mount any additional external directory read-only at the same path in both services. External override files are verified in place; the operator supplies or repairs them.
+- **Start the editor without generic models:** set `GENERIC_AI_MODE=manual` and run the same offline command. Provisioning skips both files. Generic AI requests return HTTP 503 with the mode in the message; uploads, editing, saving and COCO export remain available. Optional PCB inference still uses its separately supplied `MODEL_PATH`.
+
+The default mode is `auto`. Restoring it and running `docker compose up --build` enables automatic provisioning again. Keep the named volume across restarts. For native Python, the loader continues to use local files in `model_weights/` or the explicit model paths.
 
 Inference uses 640 pixels, confidence 0.25 and class-aware NMS IoU 0.70. The exploratory 15-image pilot found 22 TP, 11 FP and 3 FN (micro-F1 0.7586) on its nine labels. A post-hoc review examined competing labels, possible annotation omissions and missed small cars. Human effort on generic projects has yet to be measured. [Pilot results](docs/OPEN_VOCABULARY_PILOT.md) · [Error analysis](docs/GENERIC_AI_ERROR_ANALYSIS.md)
 

@@ -1,3 +1,8 @@
+FROM python:3.11-slim-bookworm AS provision
+WORKDIR /app
+COPY backend/app/provision_models.py ./
+CMD ["python", "provision_models.py"]
+
 FROM python:3.11-slim-bookworm
 
 WORKDIR /app
