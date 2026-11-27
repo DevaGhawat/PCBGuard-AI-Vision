@@ -124,6 +124,20 @@ test("upload pair, draw, zoom, move, resize, classify, undo and delete", async (
   await expect(page.locator(".coordinates")).not.toHaveText(moved, {
     useInnerText: true,
   });
+  // Continue past the image corner. Both edges should stop at the last image coordinate.
+  await page.mouse.move(corner.x + 20, corner.y + 15);
+  await page.mouse.down();
+  await page.mouse.move(fitted.x + 30 + 640 * scale, fitted.y + 30 + 640 * scale, { steps: 6 });
+  await page.mouse.up();
+  const saving = page.waitForResponse(r => r.request().method() === "PUT" && r.url().endsWith("/annotations"));
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const saved = await saving;
+  expect(saved.status()).toBe(200);
+  const [edge] = (await saved.json()).annotations;
+  for (const endpoint of [edge.x + edge.width, edge.y + edge.height]) {
+    expect(endpoint).toBeCloseTo(640, 8);
+    expect(endpoint).toBeLessThanOrEqual(640);
+  }
   await page.getByLabel("Selected box class").selectOption("3");
   await expect(page.locator(".annotation")).toContainText("Spur");
   await page.getByRole("button", { name: "Delete selected" }).click();

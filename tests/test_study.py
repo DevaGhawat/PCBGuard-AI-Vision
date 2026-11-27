@@ -76,7 +76,10 @@ def test_order_recovery_and_integrity(pilot, tmp_path):
     event(c,running,"draw",box=dict(box,source="ai"),expected=422)
     event(c,running,"draw",box=dict(box,width=21),expected=422)
     event(c,running,"draw",box=dict(box,class_id=6),expected=422)
-    s = event(c,running,"draw",box=box)
+    edge = dict(box, x=10.0000005)
+    s = event(c,running,"draw",box=edge)
+    assert s["history"]["present"] == [dict(edge, width=20-edge["x"])]
+    assert event(c,running,"draw",box=edge) == s
     assert c.get("/api/study/next").json()["session"] == s
     s = event(c,s,"recover")
     assert s["uncertain"]

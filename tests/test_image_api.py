@@ -206,6 +206,34 @@ def test_annotation_persistence_and_atomic_validation(settings):
         assert client.put(missing, json={'annotations': []}).status_code == 404
 
 
+def test_save_at_image_edges_clamps_only_roundoff(settings):
+    import json
+    from zipfile import ZipFile
+
+    with TestClient(create_app(**{**settings, "max_upload_bytes": 100_000})) as client:
+        image = client.post("/api/images", files={"image": ("edge.png", image_bytes(size=(1536, 1152)))}).json()
+        url = f"/api/images/{image['id']}/annotations"
+        box = dict(id=str(uuid4()), class_id=0, source="ai", x=1292.5371861928775,
+                   width=243.4628138071227, y=1151, height=1.0000005)
+        expected = {**box, "width": 1536 - box["x"], "height": 1}
+        assert box["x"] + box["width"] > 1536
+        for supplied in (box, expected):
+            saved = client.put(url, json={"annotations": [supplied]})
+            assert saved.status_code == 200
+            assert saved.json() == client.get(url).json() == {"annotations": [expected]}
+        with ZipFile(BytesIO(client.get("/api/export/coco").content)) as archive:
+            assert json.loads(archive.read("annotations.json"))["annotations"][0]["bbox"] == [
+                expected[k] for k in ("x", "y", "width", "height")]
+        for patch in ({"width": expected["width"] + .000002}, {"height": 1.000002},
+                      {"x": -.000002}, {"y": -.000002}, {"width": 0}, {"height": -1}):
+            assert client.put(url, json={"annotations": [{**box, **patch}]}).status_code == 422
+            assert client.get(url).json() == {"annotations": [expected]}
+        for x, y, snapped_x, snapped_y in [(-5e-7, -5e-7, 0, 0), (1535.0000005, 1151.0000005, 1535, 1151)]:
+            unit = {**box, "x": x, "y": y, "width": 1, "height": 1}
+            assert client.put(url, json={"annotations": [unit]}).json() == {
+                "annotations": [{**unit, "x": snapped_x, "y": snapped_y}]}
+
+
 def test_coco_export_validates_with_parser(settings, tmp_path):
     import json
     from zipfile import ZipFile

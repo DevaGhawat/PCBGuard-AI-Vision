@@ -85,6 +85,13 @@ export function clampPoint(point: Point, size: Size): Point {
     y: Math.max(0, Math.min(size.height, point.y)),
   };
 }
+// Konva supplies absolute positions to both dragBoundFunc and boundBoxFunc.
+export function clampStagePoint(point: Point, view: View, size: Size): Point {
+  return {
+    x: Math.max(view.x, Math.min(point.x, view.x + size.width * view.scale)),
+    y: Math.max(view.y, Math.min(point.y, view.y + size.height * view.scale)),
+  };
+}
 export function drawnBox(start: Point, end: Point, size: Size) {
   const a = clampPoint(start, size),
     b = clampPoint(end, size);

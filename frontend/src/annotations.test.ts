@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   imagePoint,
+  clampStagePoint,
   drawnBox,
   validBox,
   duplicateGroups,
@@ -92,6 +93,15 @@ describe("original image coordinates", () => {
       width: 640,
       height: 80,
     });
+  });
+  it("bounds the resize handle and the dragged box origin under pan and fractional zoom", () => {
+    const view = { x: -20, y: 13, scale: 0.75 };
+    const outside = { x: 800, y: 1000 };
+    expect(clampStagePoint(outside, view, size)).toEqual({ x: 460, y: 493 });
+    const travel = { width: size.width - box.width, height: size.height - box.height };
+    const origin = imagePoint(clampStagePoint(outside, view, travel), view);
+    expect(origin).toEqual({ x: 598, y: 605 });
+    expect(clampStagePoint({ x: -100, y: 8 }, view, travel)).toEqual({ x: -20, y: 13 });
   });
   it("rejects invalid geometry and classes", () => {
     for (const patch of [

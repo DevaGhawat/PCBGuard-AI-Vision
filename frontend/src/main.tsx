@@ -19,6 +19,8 @@ import {
   classes as pcbClasses,
   colors as palette,
   imagePoint,
+  clampPoint,
+  clampStagePoint,
   inspectionView,
   duplicateGroups,
   findLabelConflicts,
@@ -715,6 +717,9 @@ function App({ project }: { project: Project }) {
                     strokeWidth={(!studyMode && box.id === selected && mode !== "select" ? 3 : 2) / view.scale}
                     fill={colors[box.class_id] + "18"}
                     draggable={mode === "select"}
+                    dragBoundFunc={(pos) => clampStagePoint(pos, view, {
+                      width: meta!.width - box.width, height: meta!.height - box.height,
+                    })}
                     listening={mode === "select"}
                     onClick={() => setSelected(box.id)}
                     onDragStart={() => setSelected(box.id)}
@@ -724,29 +729,28 @@ function App({ project }: { project: Project }) {
                     }}
                     onDragEnd={(e) => {
                       const node = e.target;
-                      const x = Math.max(
-                        0,
-                        Math.min(meta!.width - box.width, node.x()),
-                      );
-                      const y = Math.max(
-                        0,
-                        Math.min(meta!.height - box.height, node.y()),
-                      );
-                      node.position({ x, y });
-                      update({ ...box, x, y });
+                      const pos = clampPoint(node.position(), {
+                        width: meta!.width - box.width, height: meta!.height - box.height,
+                      });
+                      node.position(pos);
+                      update({ ...box, ...pos });
                     }}
                     onTransformEnd={(e) => {
                       if (!studyMode) setResizing(null);
                       const node = e.target;
                       const next = {
                         ...box,
-                        x: node.x(),
-                        y: node.y(),
-                        width: node.width() * node.scaleX(),
-                        height: node.height() * node.scaleY(),
+                        ...drawnBox(node.position(), {
+                          x: node.x() + node.width() * node.scaleX(),
+                          y: node.y() + node.height() * node.scaleY(),
+                        }, meta!),
                       };
                       node.scale({ x: 1, y: 1 });
-                      if (validBox(next, meta!, classes.length)) update(next);
+                      if (validBox(next, meta!, classes.length)) {
+                        node.position(next);
+                        node.size(next);
+                        update(next);
+                      }
                       else {
                         node.position(box);
                         node.size(box);
@@ -767,15 +771,17 @@ function App({ project }: { project: Project }) {
                 )}
                 <Transformer
                   ref={transformer}
-                  ignoreStroke={!studyMode}
+                  ignoreStroke
                   rotateEnabled={false}
                   flipEnabled={false}
                   keepRatio={false}
-                  boundBoxFunc={(old, next) =>
-                    next.width < view.scale || next.height < view.scale
-                      ? old
-                      : next
-                  }
+                  boundBoxFunc={(old, next) => {
+                    if (!meta) return old;
+                    const start = clampStagePoint(next, view, meta);
+                    const end = clampStagePoint({ x: next.x + next.width, y: next.y + next.height }, view, meta);
+                    const width = end.x - start.x, height = end.y - start.y;
+                    return width < view.scale || height < view.scale ? old : { ...next, ...start, width, height };
+                  }}
                 />
               </Layer>
             </Stage>

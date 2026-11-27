@@ -196,8 +196,7 @@ def study_router(engine, storage, inputs: Path, detector):
             before = trial.history["present"]
             target = str(action.target)
             previous = next((b for b in before if b["id"] == target), None)
-            new = action.box.model_dump(mode="json", exclude_none=True) if action.box else None
-            if ((new is not None) != (kind in ("draw", "edit")) or
+            if ((action.box is not None) != (kind in ("draw", "edit")) or
                 (action.target is not None) != (kind in ("edit", "delete", "accept", "reject"))):
                 raise HTTPException(422, "Invalid event arguments.")
             if kind in ("suggest", "accept", "reject") and trial.condition != "B":
@@ -233,8 +232,10 @@ def study_router(engine, storage, inputs: Path, detector):
                     credit = action.elapsed_ms
                 trial.active_ms += credit
             after = None
-            if new and (new["x"] + new["width"] > image.width or new["y"] + new["height"] > image.height):
-                raise HTTPException(422, "Box exceeds image bounds.")
+            new = None
+            if action.box is not None:
+                action.box.clamp_to_image(image)
+                new = action.box.model_dump(mode="json", exclude_none=True)
             if kind == "draw":
                 if new.get("source") or any(b["id"] == new["id"] for b in before + (trial.proposals or [])):
                     raise HTTPException(422, "Invalid new manual box.")

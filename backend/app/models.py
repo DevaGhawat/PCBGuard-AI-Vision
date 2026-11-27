@@ -64,15 +64,30 @@ class Annotation(Base):
     source: Mapped[str | None]
 
 
+BOUNDARY_EPSILON_PX = 1e-6
+
+
+def bounded_axis(start: float, length: float, limit: int) -> tuple[float, float]:
+    if start < -BOUNDARY_EPSILON_PX or start + length > limit + BOUNDARY_EPSILON_PX:
+        raise HTTPException(422, "Annotations must stay inside image boundaries")
+    # A one-pixel box at the far edge must still be one pixel after snapping.
+    start = max(0.0, min(start, limit - 1))
+    return start, min(length, limit - start)
+
+
 class AnnotationBox(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
     id: UUID
     class_id: int = Field(strict=True, ge=0)
-    x: float = Field(ge=0, allow_inf_nan=False)
-    y: float = Field(ge=0, allow_inf_nan=False)
+    x: float = Field(ge=-BOUNDARY_EPSILON_PX, allow_inf_nan=False)
+    y: float = Field(ge=-BOUNDARY_EPSILON_PX, allow_inf_nan=False)
     width: float = Field(ge=1, allow_inf_nan=False)
     height: float = Field(ge=1, allow_inf_nan=False)
     source: Literal["ai"] | None = None
+
+    def clamp_to_image(self, image: StoredImage) -> None:
+        self.x, self.width = bounded_axis(self.x, self.width, image.width)
+        self.y, self.height = bounded_axis(self.y, self.height, image.height)
 
 
 class AnnotationSet(BaseModel):
@@ -104,8 +119,7 @@ def replace_annotations(session: Session, image: StoredImage, payload: Annotatio
     for box in payload.annotations:
         if box.class_id >= category_count:
             raise HTTPException(422, "Category ID is outside this project's category list")
-        if box.x + box.width > image.width or box.y + box.height > image.height:
-            raise HTTPException(422, "Annotations must stay inside image boundaries")
+        box.clamp_to_image(image)
     session.execute(delete(Annotation).where(Annotation.image_id == image.id))
     for position, box in enumerate(payload.annotations):
         session.add(Annotation(
