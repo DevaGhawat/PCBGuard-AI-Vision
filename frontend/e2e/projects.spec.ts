@@ -34,9 +34,10 @@ test("create, draw, correct, reopen, export and delete a custom label", async ({
   const imageId = await page.getByLabel("Previously uploaded images").inputValue();
   await page.getByLabel("Class for new boxes").selectOption({label: "Branch"});
   const bounds = (await page.locator(".canvas").boundingBox())!;
-  await page.mouse.move(bounds.x + 80, bounds.y + 80);
+  const center = {x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2};
+  await page.mouse.move(center.x - 40, center.y - 30);
   await page.mouse.down();
-  await page.mouse.move(bounds.x + 160, bounds.y + 140);
+  await page.mouse.move(center.x + 40, center.y + 30);
   await page.mouse.up();
   await expect(page.locator(".annotation")).toContainText("Branch");
   await page.getByLabel("Selected box class").selectOption({label: "Flower head"});

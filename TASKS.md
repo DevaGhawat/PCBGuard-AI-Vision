@@ -11,6 +11,7 @@
 - [x] Visually inspect 20 train/validation overlays and pass all three existing tests.
 
 ## Stage 1 â€” Working web annotator
+- [x] Deliver the Annotra dashboard and themed annotation workspace with backend project statistics, image thumbnails, keyboard tools and live proposal review.
 - [x] Support project-specific custom categories, manual editing and image-inclusive COCO export for arbitrary supported images. Retain the six-class PCB preset for AI assistance and the existing study. [Custom dataset workflow](README.md#annotate-a-custom-dataset)
 - [x] Append and rename custom project categories with stable IDs and refresh YOLO-World suggestions when labels change.
 - [x] Evaluate optional YOLO-World suggestions offline on the three private generic COCO exports. [Pilot measurements and integration decision](docs/OPEN_VOCABULARY_PILOT.md)

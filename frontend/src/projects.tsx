@@ -1,4 +1,7 @@
 import { useEffect, useState } from "react";
+import { Header } from "./shell";
+import { colors } from "./annotations";
+import type { Metadata } from "./study";
 
 export type Project = { id: string; name: string; categories: string[] };
 
@@ -49,14 +52,38 @@ export function Projects({ id, editor }: { id: string | null; editor: (project: 
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
-    fetch(id ? "/api/projects/" + encodeURIComponent(id) : "/api/projects")
+    const controller = new AbortController();
+    fetch(id ? "/api/projects/" + encodeURIComponent(id) : "/api/projects", {signal: controller.signal})
       .then(async response => {
         if (!response.ok) throw new Error(response.status === 404 ? "Project not found." : "Could not load projects.");
         const body = await response.json();
         setProjects(id ? [body] : body);
-      }).catch(e => setError(e.message));
+        setLoaded(true);
+      }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
+    return () => controller.abort();
   }, [id]);
+  const [search, setSearch] = useState("");
+  const [categoryText, setCategoryText] = useState("");
+  const [summaries, setSummaries] = useState<Record<string, {images: number; annotations: number; cover?: string} | null>>({});
+  useEffect(() => {
+    if (id) return;
+    const controller = new AbortController();
+    async function read(path: string) {
+      const response = await fetch(path, {signal: controller.signal});
+      if (!response.ok) throw new Error("Project summary unavailable");
+      return response.json();
+    }
+    for (const p of projects) {
+      const scope = "project_id=" + encodeURIComponent(p.id);
+      Promise.all([read("/api/export/coco/preview?scope=uploads&" + scope), read("/api/images?" + scope)])
+        .then(([counts, images]: [{images: number; annotations: number}, Metadata[]]) => {
+          if (!controller.signal.aborted) setSummaries(all => ({...all, [p.id]: {...counts, cover: images[0]?.image_url}}));
+        }).catch(() => { if (!controller.signal.aborted) setSummaries(all => ({...all, [p.id]: null})); });
+    }
+    return () => controller.abort();
+  }, [projects, id]);
 
   async function create(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -76,24 +103,50 @@ export function Projects({ id, editor }: { id: string | null; editor: (project: 
     }
   }
   if (id && projects.length) return editor(projects[0]);
+  const visible = projects.filter(p => p.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const complete = loaded && projects.every(p => summaries[p.id]);
+  const total = (key: "images" | "annotations") => complete ? projects.reduce((n,p) => n + summaries[p.id]![key], 0) : "—";
+  const chips = (names: string[]) => <div className="chips">{names.map((name, i) =>
+    <span className="chip" key={i}><i style={{background: colors[i % colors.length]}} />{name}</span>)}</div>;
   return <>
-    <header><div className="brand">PCB<span>Guard</span></div><span>Image annotation</span></header>
-    <main className="projects">
+    <Header />
+    <main className="dashboard">
       {error && <p role="alert">{error}</p>}
       {id ? <section><a href="/">Projects</a>{!error && <p>Loading project…</p>}</section> : <>
-        <section><h1>Annotation projects</h1>
+        <h1>Your projects</h1><p className="subtitle">AI-assisted image annotation platform</p>
+        <div className="stats">{[
+          ["Custom projects", loaded ? projects.length : "—"], ["Images", total("images")],
+          ["Saved annotations", total("annotations")], ["Project categories", loaded ? projects.reduce((n,p) => n+p.categories.length,0) : "—"],
+        ].map(([label,value]) => <div className="stat" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
+        <div className="dashboard-grid"><div className="project-column"><section className="card">
+          <div className="section-heading"><h2>Annotation projects</h2>
+            <input type="search" aria-label="Search projects" placeholder="Search projects…" value={search} onChange={e => setSearch(e.target.value)} />
+          </div>
+          {!loaded && !error && <p role="status">Loading projects…</p>}
+          {loaded && !visible.length && <p className="muted">{search ? "No projects match your search." : "Create your first project to start annotating images."}</p>}
+          <div className="project-grid">{visible.map(p => {
+            const info = summaries[p.id], href = "/?project=" + encodeURIComponent(p.id);
+            return <article className="project-card" key={p.id}>
+              {info?.cover && <img loading="lazy" className="cover" src={info.cover} alt="" />}
+              <div><h3><a href={href}>{p.name}</a></h3>
+                <small>{p.categories.length} categories · {info ? `${info.images} image${info.images === 1 ? "" : "s"} · ${info.annotations} saved annotation${info.annotations === 1 ? "" : "s"}` :
+                  info === null ? "Counts unavailable" : "Loading counts…"}</small>
+                {chips(p.categories)}<a className="open-project" href={href} aria-label={"Open workspace for " + p.name}>Open workspace →</a>
+              </div>
+            </article>;
+          })}</div>
+        </section><section className="card preset"><div><h2>Specialized preset</h2><p>Six fixed PCB defect labels with optional YOLO11n suggestions.</p></div>
+          <a className="nav-link" href="/?project=pcb">PCB defect preset</a></section></div>
+        <section className="card create-project"><h2>Create a project</h2>
           <form onSubmit={create}>
-            <label>Project name<input name="name" maxLength={120} required /></label>
-            <label>Categories · one per line<textarea name="categories" rows={4} required /></label>
+            <label>Project name<input name="name" placeholder="e.g. Product packaging" maxLength={120} required /></label>
+            <label>Categories · one per line<textarea name="categories" rows={4} required placeholder={"Bottle\nCap\nLabel"}
+              value={categoryText} onChange={e => setCategoryText(e.target.value)} /></label>
+            {chips(categoryText.split(/\r?\n/).map(n => n.trim()).filter(Boolean))}
             <p>Category order sets the saved label IDs. You can add or rename labels later.</p>
-            <button disabled={busy}>Create project</button>
+            <button className="primary" disabled={busy}>{busy ? "Creating…" : "Create project"}</button>
           </form>
-        </section>
-        <section><h2>Open a project</h2>
-          <ul>{projects.map(p => <li key={p.id}><a href={"/?project=" + p.id}>{p.name}</a></li>)}</ul>
-          <a href="/?project=pcb">PCB defect preset</a>
-          <p>The PCB preset uses six fixed labels and optional YOLO11n suggestions. In custom projects, YOLO-World can suggest boxes for your categories.</p>
-        </section></>}
+        </section></div></>}
     </main>
   </>;
 }

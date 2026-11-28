@@ -19,6 +19,7 @@ import {
   classes as pcbClasses,
   colors as palette,
   imagePoint,
+  fittedView,
   clampPoint,
   clampStagePoint,
   inspectionView,
@@ -32,6 +33,7 @@ import {
   redo,
 } from "./annotations";
 import { CategoryManager, Projects, type Project } from "./projects";
+import { Header } from "./shell";
 import "./style.css";
 import { Metadata, studyMode, useStudy } from "./study";
 
@@ -97,10 +99,14 @@ function App({ project: initialProject }: { project: Project }) {
   const [classId, setClassId] = useState(0);
   const [mode, setMode] = useState<"draw" | "select" | "pan">("draw");
   const [view, setView] = useState<View>({ x: 20, y: 20, scale: 1 });
+  const fitting = useRef(true);
   const [size, setSize] = useState({ width: 700, height: 600 });
   const [draft, setDraft] = useState<Box | null>(null);
   const [resizing, setResizing] = useState<Size | null>(null);
   const [status, setStatus] = useState("Upload an image to begin");
+  const help = useRef<HTMLDialogElement>(null);
+  const referenceDialog = useRef<HTMLDialogElement>(null);
+  const [saving, setSaving] = useState(false);
   const [editorBusy, setBusy] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const busy = editorBusy || study.busy || suggesting;
@@ -298,6 +304,7 @@ function App({ project: initialProject }: { project: Project }) {
   async function save() {
     if (!meta) return;
     const snapshot = history.present;
+    setSaving(true);
     setBusy(true);
     setError("");
     try {
@@ -315,6 +322,7 @@ function App({ project: initialProject }: { project: Project }) {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Save failed");
     } finally {
+      setSaving(false);
       setBusy(false);
     }
   }
@@ -353,16 +361,12 @@ function App({ project: initialProject }: { project: Project }) {
     setMode("select");
   }
   function fit(m = meta) {
-    if (m)
-      setView({
-        x: 20,
-        y: 20,
-        scale: Math.min(
-          (size.width - 40) / m.width,
-          (size.height - 40) / m.height,
-        ),
-      });
+    fitting.current = true;
+    if (m) setView(fittedView(m, size));
   }
+  useEffect(() => {
+    if (fitting.current && meta) fit(meta);
+  }, [size.width, size.height]);
   async function upload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
@@ -439,6 +443,7 @@ function App({ project: initialProject }: { project: Project }) {
     pan.current = null;
   }
   function zoom(factor: number) {
+    fitting.current = false;
     const center = { x: size.width / 2, y: size.height / 2 };
     const point = imagePoint(center, view);
     const scale = Math.max(0.05, Math.min(8, view.scale * factor));
@@ -448,21 +453,79 @@ function App({ project: initialProject }: { project: Project }) {
       y: center.y - point.y * scale,
     });
   }
+  function deleteSelected() {
+    if (!selected || !meta) return;
+    if (studyMode) study.event("delete", {target: selected});
+    else setHistory(h => commit(h, h.present.filter(b => b.id !== selected), meta, classes.length));
+    setSelected(null);
+  }
+  function changeTool(tool: typeof mode) {
+    finish();
+    setMode(tool);
+  }
+  const shortcuts = [
+    ["V", "Select"], ["B", "Draw bounding box"], ["H", "Pan"], ["Ctrl/⌘ S", "Save"],
+    ["Ctrl/⌘ Z", "Undo"], ["Ctrl/⌘ Shift Z · Ctrl Y", "Redo"], ["Delete", "Delete selected box"],
+    ["+ / −", "Zoom"], ["F", "Fit image"], ["Escape", "Cancel drawing or deselect"], ["?", "Keyboard shortcut help"],
+  ];
+  useEffect(() => {
+    if (studyMode) return;
+    function keydown(e: KeyboardEvent) {
+      if (busy || e.defaultPrevented || e.altKey || e.isComposing || document.querySelector("dialog[open]") ||
+          (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input, textarea, select")))) return;
+      const key = e.key.toLowerCase();
+      if (e.ctrlKey || e.metaKey) {
+        if (key === "s" && !e.shiftKey) { e.preventDefault(); if (dirty && meta && !e.repeat) void save(); }
+        if (key === "z" || (key === "y" && e.ctrlKey && !e.shiftKey)) {
+          e.preventDefault(); setHistory(key === "y" || e.shiftKey ? redo : undo);
+        }
+        return;
+      }
+      if (key === "?") { e.preventDefault(); help.current?.showModal(); return; }
+      if (!bitmap || !meta) return;
+      if (key === "v") changeTool("select");
+      else if (key === "b") changeTool("draw");
+      else if (key === "h") changeTool("pan");
+      else if (key === "+" || key === "=") zoom(1.25);
+      else if (key === "-") zoom(0.8);
+      else if (key === "f") fit();
+      else if (key === "delete" && !e.repeat) deleteSelected();
+      else if (key === "escape") { start.current = null; pan.current = null; setDraft(null); setSelected(null); }
+      else return;
+      e.preventDefault();
+    }
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  });
+  const aiState = !aiRequested ? "Not loaded" : aiProblem === undefined ? "Loading…" : aiProblem ? "Unavailable" : "Ready · CPU";
   return (
     <>
-      <header>
-        <div className="brand">
-          PCB<span>Guard</span>
-        </div>
-        <span>{studyMode ? "Annotation effort pilot" : project.name}</span>
-        {!studyMode && <a className="study-link" href="/">Projects</a>}
+      <Header study={studyMode} project={studyMode ? "Annotation effort pilot" : project.name}>
         {!studyMode && pcb && <a className="study-link" href="/?study=1">Open study</a>}
-        <span className="local">
-          {studyMode ? trial?.status ?? "Study setup" : dirty ? "Unsaved changes" : "No unsaved changes"}
-        </span>
-      </header>
-      <main>
-        <aside style={busy ? { pointerEvents: "none" } : undefined}>
+        <span className={"local" + (dirty ? " unsaved" : "")}>{studyMode ? trial?.status ?? "Study setup" :
+          saving ? "Saving…" : dirty ? "Unsaved changes" : "No unsaved changes"}</span>
+        {!studyMode && <>
+          <button className="primary" disabled={!meta || busy || !dirty} onClick={save}>
+            Save
+          </button>
+          <button disabled={!meta || busy} onClick={() => meta && reopen(meta)}>
+            Reload
+          </button>
+          <button disabled={busy || preview?.scope !== exportScope} onClick={downloadCoco}>Download COCO ZIP</button>
+        </>}
+      </Header>
+      <main className="studio">
+        <nav className="dock" aria-label="Canvas tools" style={{visibility: gated ? "hidden" : undefined}}>
+          {(["select","draw","pan"] as const).map((tool,i) => <button key={tool}
+            aria-label={tool} aria-pressed={mode === tool} title={["Select and edit","Draw bounding box","Pan"][i] + (studyMode ? "" : " (" + ["V","B","H"][i] + ")")}
+            disabled={!bitmap || busy} onClick={() => changeTool(tool)}>{["↖","□","✥"][i]}</button>)}
+          <hr />
+          <button aria-label="Undo" title="Undo" disabled={busy || !history.past.length} onClick={() => studyMode ? study.event("undo") : setHistory(undo)}>↶</button>
+          <button aria-label="Redo" title="Redo" disabled={busy || !history.future.length} onClick={() => studyMode ? study.event("redo") : setHistory(redo)}>↷</button>
+          {!studyMode && meta?.reference_url && <button aria-label="Inspect reference" title="Inspect reference image" onClick={() => referenceDialog.current?.showModal()}>◧</button>}
+          {!studyMode && <button className="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onClick={() => help.current?.showModal()}>?</button>}
+        </nav>
+        <aside className="side library" inert={busy}>
           {studyMode ? <section>
             <h2>{study.assignment ? (study.assignment.condition === "A" ? "A · Manual" : "B · AI-assisted") : "Study queue"}</h2>
             <p>{study.assignment?.original_id}</p>
@@ -483,46 +546,7 @@ function App({ project: initialProject }: { project: Project }) {
             {gated && error && <p role="alert">{error}</p>}
             {study.error && <p role="alert">{study.error}</p>}
           </section> : <>
-          <label>
-            Previously uploaded images
-            <select
-              disabled={busy}
-              value={meta?.id ?? ""}
-              onChange={(e) => {
-                const image = images.find((item) => item.id === e.target.value);
-                if (image) void reopen(image);
-              }}
-            >
-              <option value="" disabled>
-                Choose an image
-              </option>
-              {images.map((image) => (
-                <option key={image.id} value={image.id}>
-                  {image.id.slice(0, 8)} � {image.width} � {image.height}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button disabled={!meta || busy || !dirty} onClick={save}>
-            Save
-          </button>
-          <button disabled={!meta || busy} onClick={() => meta && reopen(meta)}>
-            Reload
-          </button>
-          {pcb && <label>Export scope
-            <select value={exportScope} disabled={busy} onChange={e => setExportScope(e.target.value)}>
-              <option value="uploads">Ordinary uploads</option>
-              <option value="completed-study">Completed study images</option>
-            </select>
-          </label>}
-          <p aria-live="polite" className="export-preview">
-            {preview?.scope === exportScope ? `${preview.images} images · ${preview.annotations} saved annotations`
-              : previewError ? "Export counts unavailable." : "Counting saved records…"}
-          </p>
-          {previewError && <button onClick={() => setRefreshPreview(n => n + 1)}>Retry export preview</button>}
-          {exportScope === "completed-study" && <p>Keep study images private. Sharing requires permission.</p>}
-          <button disabled={busy || preview?.scope !== exportScope} onClick={downloadCoco}>Download COCO ZIP</button>
-          <h2>{pcb ? "Image pair" : "Upload image"}</h2>
+          <section><h2>{pcb ? "Image pair" : "Upload image"}</h2>
           <form onSubmit={upload}>
             <label>
               {pcb ? "Tested PCB" : "Image"}
@@ -546,8 +570,34 @@ function App({ project: initialProject }: { project: Project }) {
             <button className="primary" disabled={busy}>
               {pcb ? "Open image pair" : "Open image"}
             </button>
-          </form></>}
-          <div hidden={gated}>
+          </form></section>
+          <section><h2>Images <span>{images.length}</span></h2>
+          <label>
+            Previously uploaded images
+            <select
+              disabled={busy}
+              value={meta?.id ?? ""}
+              onChange={(e) => {
+                const image = images.find((item) => item.id === e.target.value);
+                if (image) void reopen(image);
+              }}
+            >
+              <option value="" disabled>
+                Choose an image
+              </option>
+              {images.map((image) => (
+                <option key={image.id} value={image.id}>
+                  {image.id.slice(0, 8)} · {image.width} × {image.height}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="thumbs">{images.map(image =>
+            <button key={image.id} disabled={busy} aria-label={"Open image " + image.id}
+              aria-pressed={meta?.id === image.id} onClick={() => reopen(image)}>
+              <img loading="lazy" src={image.image_url} alt="" /><small>{image.id.slice(0,8)}</small>
+            </button>)}</div></section></>}
+          <section hidden={gated}>
           <h2>{pcb ? "Defect class" : "Category"}</h2>
           <label>
             Class for new boxes
@@ -562,147 +612,40 @@ function App({ project: initialProject }: { project: Project }) {
               ))}
             </select>
           </label>
-          <h2>
-            Annotations <span>{history.present.length}</span>
-          </h2>
-          <div className="annotation-list">
-            {history.present.length === 0 && (
-              <p>Choose Draw, then drag over {pcb ? "a defect" : "an object"}.</p>
-            )}
-            {history.present.map((box, i) => (
-              <button
-                key={box.id}
-                className={
-                  selected === box.id ? "chosen annotation" : "annotation"
-                }
-                aria-pressed={studyMode ? undefined : selected === box.id}
-                aria-keyshortcuts={studyMode ? undefined : "ArrowUp ArrowDown"}
-                onKeyDown={studyMode ? undefined : (event) => {
-                  if (busy || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-                  const next = event.key === "ArrowDown" ? i + 1 : event.key === "ArrowUp" ? i - 1 : null;
-                  if (next === null) return;
-                  event.preventDefault();
-                  const button = event.currentTarget.parentElement?.children[next];
-                  if (button instanceof HTMLButtonElement) { button.focus(); button.click(); }
-                }}
-                onClick={() => {
-                  setSelected(box.id);
-                  setMode("select");
-                }}
-              >
-                <i style={{ background: colors[box.class_id] }} />
-                {i + 1}. {classes[box.class_id]}
-                {box.source === "ai" && " · AI"}
-                <small>
-                  {Math.round(box.width)} × {Math.round(box.height)} px
-                </small>
-              </button>
-            ))}
-          </div>
-          {!studyMode && history.present.length > 1 && <small>Focus a box in the list and use ↑ or ↓ to review.</small>}
-          {!studyMode && duplicateGroups(history.present).map(group => (
-            <DuplicateWarning key={group.map(i => history.present[i].id).join(",")}
-              numbers={group.map(i => i + 1)} />
-          ))}
-          {selectedBox && (
-            <section>
-              <label>
-                Selected box class
-                <select
-                  value={selectedBox.class_id}
-                  onChange={(e) =>
-                    update({ ...selectedBox, class_id: Number(e.target.value) })
-                  }
-                >
-                  {classes.map((name, i) => (
-                    <option key={name} value={i}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p className="coordinates">
-                x {selectedBox.x.toFixed(1)} · y {selectedBox.y.toFixed(1)}
-                <br />
-                {selectedBox.width.toFixed(1)} × {selectedBox.height.toFixed(1)}{" "}
-                px
-              </p>
-              {!studyMode && <button onClick={() => {
-                setMode("select");
-                setView(inspectionView(selectedBox, size));
-              }}>Inspect selected box</button>}
-              <button
-                onClick={() => {
-                  if (studyMode && selected) study.event("delete", {target: selected});
-                  else if (meta)
-                    setHistory((h) =>
-                      commit(
-                        h,
-                        h.present.filter((b) => b.id !== selected),
-                        meta, classes.length,
-                      ),
-                    );
-                  setSelected(null);
-                }}
-              >
-                Delete selected
-              </button>
-            </section>
-          )}
-          </div>
+          <div className="category-list">{classes.map((name,id) =>
+            <button key={id} disabled={busy} aria-pressed={classId === id} title={"Use " + name + " for new boxes"}
+              onClick={() => setClassId(id)}><i style={{background: colors[id]}} />{name}</button>)}</div>
+          {!pcb && <CategoryManager key={JSON.stringify(classes)} project={project} updated={p => {
+            categoryChannel.current?.postMessage("changed");
+            categoriesUpdated(p);
+          }} />}
+          </section>
+          {!studyMode && <section><h2>COCO export</h2>
+          {pcb && <label>Export scope
+            <select value={exportScope} disabled={busy} onChange={e => setExportScope(e.target.value)}>
+              <option value="uploads">Ordinary uploads</option>
+              <option value="completed-study">Completed study images</option>
+            </select>
+          </label>}
+          <p aria-live="polite" className="export-preview">
+            {preview?.scope === exportScope ? `${preview.images} images · ${preview.annotations} saved annotations`
+              : previewError ? "Export counts unavailable." : "Counting saved records…"}
+          </p>
+          {previewError && <button onClick={() => setRefreshPreview(n => n + 1)}>Retry export preview</button>}
+          {exportScope === "completed-study" && <p>Keep study images private. Sharing requires permission.</p>}
+          </section>}
         </aside>
         <section
           className="workspace"
           style={{visibility: gated ? "hidden" : undefined, pointerEvents: busy ? "none" : undefined}}
         >
-          <div className="toolbar">
-            <div>
-              {(["draw", "select", "pan"] as const).map((tool) => (
-                <button
-                  key={tool}
-                  disabled={!bitmap}
-                  className={mode === tool ? "chosen" : ""}
-                  onClick={() => {
-                    finish();
-                    setMode(tool);
-                  }}
-                >
-                  {tool}
-                </button>
-              ))}
-            </div>
-            <div>
-              <button
-                disabled={!history.past.length}
-                onClick={() => studyMode ? study.event("undo") : setHistory(undo)}
-              >
-                Undo
-              </button>
-              <button
-                disabled={!history.future.length}
-                onClick={() => studyMode ? study.event("redo") : setHistory(redo)}
-              >
-                Redo
-              </button>
-            </div>
-            <div>
-              <button disabled={!bitmap} onClick={() => zoom(0.8)}>
-                −
-              </button>
-              <span>{Math.round(view.scale * 100)}%</span>
-              <button disabled={!bitmap} onClick={() => zoom(1.25)}>
-                +
-              </button>
-              <button disabled={!bitmap} onClick={() => fit()}>
-                Fit
-              </button>
-            </div>
-          </div>
+          <div className="context"><strong>Annotation workspace</strong>
+            {meta && <small>{meta.id.slice(0,8)}</small>}<span className="tool-name">{mode}</span></div>
           {!studyMode && <div className="extent-guide">
             <span>Enclose the entire visible {pcb ? "defect" : "object"}, including its outer edges.</span>
             {extent && <strong>{resizing ? "Resizing" : draft ? "Drawing" : "Selected"} · {extent.width.toFixed(1)} × {extent.height.toFixed(1)} px</strong>}
           </div>}
-          <div className="canvas" ref={host}>
+          <div className="viewport"><div className={"canvas tool-" + mode} ref={host}>
             {!bitmap && (
               <div className="empty">
                 {meta ? "Loading image…" : "Image annotation canvas"}
@@ -720,7 +663,7 @@ function App({ project: initialProject }: { project: Project }) {
               onMouseDown={(e) => {
                 if (!bitmap || !meta || e.evt.button !== 0) return;
                 const p = stage.current!.getPointerPosition()!;
-                if (mode === "pan") pan.current = { pointer: p, view };
+                if (mode === "pan") { fitting.current = false; pan.current = { pointer: p, view }; }
                 else if (mode === "draw") {
                   start.current = imagePoint(p, view);
                   setSelected(null);
@@ -836,11 +779,23 @@ function App({ project: initialProject }: { project: Project }) {
               </Layer>
             </Stage>
           </div>
+          <div className="toolbar zoom">
+              <button disabled={!bitmap} onClick={() => zoom(0.8)}>
+                −
+              </button>
+              <span>{Math.round(view.scale * 100)}%</span>
+              <button disabled={!bitmap} onClick={() => zoom(1.25)}>
+                +
+              </button>
+              <button disabled={!bitmap} onClick={() => fit()}>
+                Fit
+              </button>
+          </div></div>
           <footer role="status">
-            {status}
+            {saving ? "Saving…" : status}
             <span>
               {meta
-                ? `${meta.width} × ${meta.height} px · ${history.present.length} annotations`
+                ? `${meta.width} × ${meta.height} px · ${history.present.length} annotation${history.present.length === 1 ? "" : "s"}`
                 : "No image loaded"}
             </span>
           </footer>
@@ -851,32 +806,112 @@ function App({ project: initialProject }: { project: Project }) {
             </p>
           )}
         </section>
-        <aside className="reference" style={{visibility: gated ? "hidden" : undefined}}>
-          {!pcb && <CategoryManager key={JSON.stringify(classes)} project={project} updated={p => {
-            categoryChannel.current?.postMessage("changed");
-            categoriesUpdated(p);
-          }} />}
-          {(!studyMode || trial?.condition === "B") && <>
-          <h2>AI suggestions</h2>
-          {!pcb && !aiRequested && <button onClick={loadAssistant}>Load AI assistant</button>}
+        <aside className="side review" style={{visibility: gated ? "hidden" : undefined}}>
+          {(!studyMode || trial?.condition === "B") && <section><h2>AI assistant</h2><div className="ai-card">
+            <div className="model-heading"><strong>{pcb ? "YOLO11n" : "YOLO-World v2"}</strong>
+              {!studyMode && <span className={"model-state" + (aiState.startsWith("Ready") ? " ready" : "")}>{aiState}</span>}</div>
+            {!studyMode && !pcb && !aiRequested && <p>Suggest objects using this project’s categories.</p>}
+          {!pcb && !aiRequested && <button className="primary" onClick={loadAssistant}>Load AI assistant</button>}
           {!studyMode && aiRequested && aiProblem === undefined && <p aria-live="polite">{pcb ? "Checking CPU model…" : "Loading YOLO-World and project categories…"}</p>}
           {!studyMode && aiProblem && <p role="alert"><strong>AI suggestions unavailable.</strong> {aiProblem}
             {" "}Manual annotation is available. {pcb ? "Reload this page after correcting the setup."
               : <button onClick={loadAssistant}>Retry loading assistant</button>}</p>}
-          {(pcb || aiProblem === "") && <button disabled={!bitmap || busy || (!studyMode && aiProblem !== "")} onClick={suggest}>
+          {(pcb || aiProblem === "") && <button className="primary" disabled={!bitmap || busy || (!studyMode && aiProblem !== "")} onClick={suggest}>
             {pcb ? "Suggest defects" : "Suggest objects"}
           </button>}
+          </div>
           {!pcb && <LabelConflictWarning pending={pending} classes={classes} />}
           {pending.map((p, i) => (
             <div className="suggestion" key={p.id}>
               <p>AI {i + 1} · {classes[p.class_id]} · {Math.round(100 * p.confidence)}%</p>
+              <div className="confidence-track" aria-hidden="true"><i style={{width: (p.confidence * 100) + "%", background: colors[p.class_id]}} /></div>
               <button disabled={busy} onClick={() => accept(p)}>Accept &amp; edit</button>{" "}
               <button disabled={busy} onClick={() => studyMode ? study.event("reject", {target:p.id}) : setRejected((ids) => [...ids, p.id])}>Reject</button>
             </div>
           ))}
           {studyMode && trial?.suggested && !pending.length && <p>No pending suggestions.</p>}
-          </>}
-          <h2>Reference image</h2>
+          {!studyMode && status.startsWith("No ") && <p>{status}</p>}
+          </section>}
+          <section inert={busy}>
+          <h2>
+            Annotations <span>{history.present.length}</span>
+          </h2>
+          <div className="annotation-list">
+            {history.present.length === 0 && (
+              <p>Choose Draw, then drag over {pcb ? "a defect" : "an object"}.</p>
+            )}
+            {history.present.map((box, i) => (
+              <button
+                key={box.id}
+                className={
+                  selected === box.id ? "chosen annotation" : "annotation"
+                }
+                aria-pressed={studyMode ? undefined : selected === box.id}
+                aria-keyshortcuts={studyMode ? undefined : "ArrowUp ArrowDown"}
+                onKeyDown={studyMode ? undefined : (event) => {
+                  if (busy || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                  const next = event.key === "ArrowDown" ? i + 1 : event.key === "ArrowUp" ? i - 1 : null;
+                  if (next === null) return;
+                  event.preventDefault();
+                  const button = event.currentTarget.parentElement?.children[next];
+                  if (button instanceof HTMLButtonElement) { button.focus(); button.click(); }
+                }}
+                onClick={() => {
+                  setSelected(box.id);
+                  setMode("select");
+                }}
+              >
+                <i style={{ background: colors[box.class_id] }} />
+                {i + 1}. {classes[box.class_id]}
+                {box.source === "ai" && " · AI"}
+                <small>
+                  {Math.round(box.width)} × {Math.round(box.height)} px
+                </small>
+              </button>
+            ))}
+          </div>
+          {!studyMode && history.present.length > 1 && <small>Focus a box in the list and use ↑ or ↓ to review.</small>}
+          {!studyMode && duplicateGroups(history.present).map(group => (
+            <DuplicateWarning key={group.map(i => history.present[i].id).join(",")}
+              numbers={group.map(i => i + 1)} />
+          ))}
+          {selectedBox && (
+            <section>
+              <label>
+                Selected box class
+                <select
+                  value={selectedBox.class_id}
+                  onChange={(e) =>
+                    update({ ...selectedBox, class_id: Number(e.target.value) })
+                  }
+                >
+                  {classes.map((name, i) => (
+                    <option key={name} value={i}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="coordinates">
+                x {selectedBox.x.toFixed(1)} · y {selectedBox.y.toFixed(1)}
+                <br />
+                {selectedBox.width.toFixed(1)} × {selectedBox.height.toFixed(1)}{" "}
+                px
+              </p>
+              {!studyMode && <button onClick={() => {
+                setMode("select");
+                fitting.current = false;
+                setView(inspectionView(selectedBox, size));
+              }}>Inspect selected box</button>}
+              <button
+                onClick={deleteSelected}
+              >
+                Delete selected
+              </button>
+            </section>
+          )}
+          </section>
+          <section><h2>Reference image</h2>
           {meta?.reference_url ? (
             <img
               key={meta.id} onLoad={() => setReferenceReady(meta.id)}
@@ -892,9 +927,18 @@ function App({ project: initialProject }: { project: Project }) {
           <p>
             {studyMode ? "Study edits are recorded automatically. Confirm the final annotations to finish this image." : <>Boxes use original-image pixels. Use Save to persist edits. Reload
             restores the last saved annotations.</>}
-          </p>
+          </p></section>
         </aside>
       </main>
+      <dialog ref={help} aria-labelledby="shortcut-heading"><h2 id="shortcut-heading">Keyboard shortcuts</h2>
+        <dl>{shortcuts.map(([key, action]) => <div key={key}><dt>{action}</dt><dd><kbd>{key}</kbd></dd></div>)}</dl>
+        <form method="dialog"><button autoFocus>Close</button></form>
+      </dialog>
+      <dialog ref={referenceDialog} aria-label="Reference comparison">{!studyMode && meta?.reference_url &&
+        <div className="comparison">{[["Tested image",meta.image_url],["Reference",meta.reference_url]].map(([name,url]) =>
+          <figure key={name}><figcaption>{name}</figcaption><img src={url} alt={name} /></figure>)}</div>}
+        <form method="dialog"><button>Close</button></form>
+      </dialog>
     </>
   );
 }

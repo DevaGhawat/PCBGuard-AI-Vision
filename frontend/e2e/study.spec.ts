@@ -5,14 +5,15 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 
 test("timed study locks manual AI, resumes recorded edits and confirms both conditions", async ({page, request}) => {
-  test.skip(!!process.env.PLAYWRIGHT_BASE_URL, "Synthetic plan is installed only in the disposable local test backend");
+  const fixtureDir = process.env.PCBGUARD_E2E_STUDY_DIR;
+  test.skip(!!process.env.PLAYWRIGHT_BASE_URL && !fixtureDir, "Requires a disposable backend with an explicit synthetic study directory");
   await page.goto("/");
   const jpeg = Buffer.from(await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 256;
     return canvas.toDataURL("image/jpeg").split(",")[1];
   }), "base64");
-  const dir = fileURLToPath(new URL("../../storage/browser-study-fixtures",import.meta.url));
+  const dir = fixtureDir || fileURLToPath(new URL("../../storage/browser-study-fixtures",import.meta.url));
   await mkdir(dir,{recursive:true});
   const assignments = [];
   for (const condition of ["A","B"]) {
@@ -44,6 +45,8 @@ test("timed study locks manual AI, resumes recorded edits and confirms both cond
   }
   await page.goto("/?study=1");
   const button = (name: string) => page.getByRole("button",{name,exact:true});
+  await expect(page.locator("header .brand")).toHaveText(/Annotra/);
+  await expect(page.locator("header a, header nav")).toHaveCount(0);
   await button("Prepare image pair").click();
   await expect(page.locator(".canvas")).toBeHidden();
   await button("Start annotation").click();
@@ -53,12 +56,32 @@ test("timed study locks manual AI, resumes recorded edits and confirms both cond
   await expect(button("Suggest defects")).toHaveCount(0);
   const next = async () => (await request.get("/api/study/next")).json();
   const trial = (await next()).session;
+  await button("Light").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page).toHaveURL(/\?study=1$/);
+  await expect(page.locator(".canvas")).toBeVisible();
+  await expect(button("Suggest defects")).toHaveCount(0);
+  expect((await next()).session).toMatchObject({id:trial.id, status:"running"});
   expect((await request.post("/api/images/"+trial.image.id+"/predict")).status()).toBe(403);
+  let releaseDraw!: () => void;
+  const holdDraw = new Promise<void>(resolve => { releaseDraw = resolve; });
+  await page.route("**/events", async route => {
+    if (route.request().postDataJSON().kind === "draw") await holdDraw;
+    await route.continue();
+  });
   const bounds = (await page.locator(".canvas").boundingBox())!;
   await page.mouse.move(bounds.x+50,bounds.y+60);
   await page.mouse.down();
   await page.mouse.move(bounds.x+100,bounds.y+120);
   await page.mouse.up();
+  try {
+    await expect(page.locator(".library")).toHaveJSProperty("inert", true);
+    const pause = (await button("Pause").boundingBox())!;
+    await page.mouse.click(pause.x + pause.width / 2, pause.y + pause.height / 2);
+    await expect(page.locator(".canvas")).toBeVisible();
+  } finally { releaseDraw(); }
+  await expect(page.locator(".library")).toHaveJSProperty("inert", false);
+  expect((await next()).session.status).toBe("running");
   await expect(page.locator(".annotation")).toHaveCount(1);
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await expect(button("Resume annotation")).toBeEnabled();

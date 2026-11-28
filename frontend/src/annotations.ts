@@ -37,6 +37,12 @@ export function findLabelConflicts(pending: readonly Prediction[]): [Prediction,
 export type Point = { x: number; y: number };
 export type View = Point & { scale: number };
 export type Size = { width: number; height: number };
+export function fittedView(image: Size, viewport: Size): View {
+  const scale = Math.min(Math.max(1, viewport.width - 40) / image.width,
+    Math.max(1, viewport.height - 40) / image.height);
+  return { scale, x: (viewport.width - image.width * scale) / 2,
+    y: (viewport.height - image.height * scale) / 2 };
+}
 export function inspectionView(box: Box, viewport: Size): View {
   // Leave one box width/height of surrounding board visible across each axis.
   const scale = Math.min(8, viewport.width / (2 * box.width), viewport.height / (2 * box.height));

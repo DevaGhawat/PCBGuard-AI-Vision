@@ -1,8 +1,8 @@
-# PCBGuard
+# Annotra
 
-Project repository â€” [PCBGuard-AI-Vision](https://github.com/DevaGhawat/PCBGuard-AI-Vision).
+Project repository · [PCBGuard-AI-Vision](https://github.com/DevaGhawat/PCBGuard-AI-Vision).
 
-PCBGuard is a local image annotation platform. Create a project with your own categories, draw bounding boxes on JPEG or PNG images, and export the saved dataset as a standard COCO ZIP. Custom projects offer optional YOLO-World suggestions. The PCB preset uses the six-class YOLO11n detector. The official detector evaluation and human-effort study apply to that preset.
+Annotra is a local AI-assisted image annotation platform. Create a project with your own categories, draw bounding boxes on JPEG or PNG images, and export the saved dataset as a standard COCO ZIP. Custom projects offer optional YOLO-World suggestions. The PCB preset uses the six-class YOLO11n detector. The official detector evaluation and human-effort study apply to that preset.
 
 ## Annotate a custom dataset
 
@@ -10,6 +10,8 @@ PCBGuard is a local image annotation platform. Create a project with your own ca
 2. Enter a project name and one category per line, in the order you want the IDs assigned. Select **Create project**. Names are trimmed, then spelling and capitalization are preserved. A project accepts 1–256 distinct categories.
 3. Upload a JPEG or PNG. Select **Class for new boxes** and draw. Select a box to move, resize, change its class or delete it. **Save** writes the current image's boxes to SQLite. To resume later, open the project and select the image under **Previously uploaded images**.
 4. Review the saved image and annotation counts, then select **Download COCO ZIP**. The archive contains this project's uploaded images and saved annotations. Editor class 0 maps to COCO category 1, continuing in the project's original category order. A zero-box image is included. For example, validate a two-category export with `python -m backend.app.validate_coco garden.zip --categories Leaf "Flower head"`.
+
+The dashboard searches custom projects by name and summarizes their saved records. Open an image from its thumbnail or the image selector. The theme switch persists on this browser. In the ordinary workspace, **?** opens shortcut help. Use **B**, **V** and **H** to draw, select and pan, **F** to fit the image, and **Ctrl/⌘ S** to save. Shortcuts pause during text entry and modal dialogs.
 
 For optional assistance, choose **Load AI assistant** in the project, then **Suggest objects** for the open image. Dashed boxes are proposals. Use **Accept & edit** to keep a proposal, resize it or correct its class. Use **Reject** to dismiss it. Draw anything the detector missed. **Save** persists reviewed and manually drawn boxes together. Editing and export also work without model weights.
 

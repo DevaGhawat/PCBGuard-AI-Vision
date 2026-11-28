@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   imagePoint,
+  fittedView,
   clampStagePoint,
   drawnBox,
   validBox,
@@ -14,6 +15,16 @@ import {
   Box,
 } from "./annotations";
 const size = { width: 640, height: 640 };
+it("centers fit and preserves the original image midpoint across viewport changes", () => {
+  const image = {width: 810, height: 1080};
+  for (const viewport of [{width: 830, height: 720}, {width: 480, height: 850}]) {
+    const view = fittedView(image, viewport);
+    const point = imagePoint({x:viewport.width/2, y:viewport.height/2}, view);
+    expect(point.x).toBeCloseTo(405);
+    expect(point.y).toBeCloseTo(540);
+    expect(Math.min(view.x, view.y)).toBeCloseTo(20);
+  }
+});
 const box: Box = { id: "a", class_id: 0, x: 120, y: 85, width: 42, height: 35 };
 describe("pending AI label conflicts", () => {
   const dog = {...box, width: 100, height: 20, confidence: .55};

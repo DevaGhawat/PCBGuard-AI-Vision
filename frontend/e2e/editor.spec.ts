@@ -96,11 +96,13 @@ test("upload pair, draw, zoom, move, resize, classify, undo and delete", async (
   await page.getByRole("button", { name: "select", exact: true }).click();
   const fitted = (await canvas.boundingBox())!;
   const scale = Math.min((fitted.width - 40) / 640, (fitted.height - 40) / 640);
+  const origin = { x: fitted.x + (fitted.width - 640 * scale) / 2,
+    y: fitted.y + (fitted.height - 640 * scale) / 2 };
   const values = coordinates.match(/[\d.]+/g)!.map(Number);
   const [x, y, width, height] = values;
   const center = {
-    x: fitted.x + 20 + (x + width / 2) * scale,
-    y: fitted.y + 20 + (y + height / 2) * scale,
+    x: origin.x + (x + width / 2) * scale,
+    y: origin.y + (y + height / 2) * scale,
   };
   await page.mouse.move(center.x, center.y);
   await page.mouse.down();
@@ -111,8 +113,8 @@ test("upload pair, draw, zoom, move, resize, classify, undo and delete", async (
   });
   const moved = await page.locator(".coordinates").innerText();
   const corner = {
-    x: fitted.x + 20 + (x + width) * scale + 20,
-    y: fitted.y + 20 + (y + height) * scale + 20,
+    x: origin.x + (x + width) * scale + 20,
+    y: origin.y + (y + height) * scale + 20,
   };
   await page.mouse.move(corner.x, corner.y);
   await page.mouse.down();
@@ -127,7 +129,7 @@ test("upload pair, draw, zoom, move, resize, classify, undo and delete", async (
   // Continue past the image corner. Both edges should stop at the last image coordinate.
   await page.mouse.move(corner.x + 20, corner.y + 15);
   await page.mouse.down();
-  await page.mouse.move(fitted.x + 30 + 640 * scale, fitted.y + 30 + 640 * scale, { steps: 6 });
+  await page.mouse.move(origin.x + 640 * scale + 10, origin.y + 640 * scale + 10, { steps: 6 });
   await page.mouse.up();
   const saving = page.waitForResponse(r => r.request().method() === "PUT" && r.url().endsWith("/annotations"));
   await page.getByRole("button", { name: "Save", exact: true }).click();
