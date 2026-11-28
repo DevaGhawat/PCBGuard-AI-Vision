@@ -1,0 +1,84 @@
+{
+  "protocol": "101-point interpolated AP; confidence-descending one-to-one same-class IoU matching; macro-average of nine domain-specific classes; archived predictions only (confidence > 0.25); no new inference; not standard COCO evaluation",
+  "images": 15,
+  "gt": 25,
+  "predictions": 33,
+  "classes": 9,
+  "map50": 0.9353135313531352,
+  "map50_95": 0.6984305097176384,
+  "per_class": [
+    {
+      "domain": "animals",
+      "class": "Dog",
+      "gt": 3,
+      "predictions": 7,
+      "ap50": 1.0,
+      "ap50_95": 0.9112211221122113
+    },
+    {
+      "domain": "animals",
+      "class": "Cat",
+      "gt": 2,
+      "predictions": 2,
+      "ap50": 1.0,
+      "ap50_95": 0.7514851485148515
+    },
+    {
+      "domain": "animals",
+      "class": "Bird",
+      "gt": 2,
+      "predictions": 2,
+      "ap50": 1.0,
+      "ap50_95": 0.8009900990099009
+    },
+    {
+      "domain": "indoor",
+      "class": "Cup",
+      "gt": 2,
+      "predictions": 3,
+      "ap50": 1.0,
+      "ap50_95": 0.8252475247524753
+    },
+    {
+      "domain": "indoor",
+      "class": "Bottle",
+      "gt": 2,
+      "predictions": 2,
+      "ap50": 1.0,
+      "ap50_95": 0.9252475247524753
+    },
+    {
+      "domain": "indoor",
+      "class": "Chair",
+      "gt": 1,
+      "predictions": 1,
+      "ap50": 1.0,
+      "ap50_95": 0.9
+    },
+    {
+      "domain": "street",
+      "class": "Person",
+      "gt": 4,
+      "predictions": 6,
+      "ap50": 0.900990099009901,
+      "ap50_95": 0.3106930693069307
+    },
+    {
+      "domain": "street",
+      "class": "Car",
+      "gt": 7,
+      "predictions": 8,
+      "ap50": 0.5168316831683168,
+      "ap50_95": 0.3085148514851485
+    },
+    {
+      "domain": "street",
+      "class": "Bicycle",
+      "gt": 2,
+      "predictions": 2,
+      "ap50": 1.0,
+      "ap50_95": 0.5524752475247524
+    }
+  ],
+  "input_json_sha256": "4351d8833c0b3797f3f635e8819b534a5dd73bf0f585d7f61738855753e14164"
+}
