@@ -46,3 +46,13 @@ frontend/.vite/
 
 frontend/test-results/
 frontend/playwright-report/
+
+# Additional public release privacy protections
+*.har
+*.xlsx
+*.p12
+*.pfx
+*.log
+credentials.json
+service-account*.json
+private/
