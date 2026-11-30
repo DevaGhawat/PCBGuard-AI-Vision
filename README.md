@@ -80,7 +80,7 @@ The PCB preset is independent of generic AI. Place the verified `best.pt` in `mo
 
 Checkpoint SHA-256: `40c370c9958d83e5a3e0d3573bb8541b7dced8eb088ff7b23029e8141b06da35`.
 
-The specialist checkpoint is not included in the public release because external redistribution authorization has not been confirmed. Operators must obtain an authorized checkpoint or reproduce training for permitted research use. Generic AI does not require this checkpoint. See [training](docs/STAGE_2_TRAINING.md) and [model provenance](docs/MODEL_PROVENANCE.md). Do not substitute an unrelated checkpoint.
+The evaluated specialist checkpoint is now available separately on [Hugging Face](https://huggingface.co/DevendraG1/Annotra-YOLO11n-DeepPCB) ([download best.pt](https://huggingface.co/DevendraG1/Annotra-YOLO11n-DeepPCB/resolve/main/best.pt)). The original v1.0.0 GitHub release is unchanged. For permitted research use, download the file into `model_weights/` and verify the SHA-256 above before loading. The course supervisor accepted publication of the student-fine-tuned checkpoint; independent upstream redistribution authorization remains unconfirmed. Generic AI does not require this checkpoint. See [training](docs/STAGE_2_TRAINING.md) and [model provenance](docs/MODEL_PROVENANCE.md). Do not substitute an unrelated checkpoint.
 
 ## Evaluation results
 
