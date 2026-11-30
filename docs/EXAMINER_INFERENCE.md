@@ -4,7 +4,7 @@ Use Docker Desktop in Linux container mode, Git, Windows PowerShell 5.1 or newer
 
 ## Clean setup with an authorized local checkpoint
 
-External handoff of the trained file is pending approval. These commands assume the operator already holds an authorized local copy of `best.pt`. Start in an empty parent directory. Use a separate Compose project so demonstration uploads have their own SQLite database and volume.
+The evaluated checkpoint is available on [Hugging Face](https://huggingface.co/DevendraG1/Annotra-YOLO11n-DeepPCB) ([download best.pt](https://huggingface.co/DevendraG1/Annotra-YOLO11n-DeepPCB/resolve/main/best.pt)). Download it for permitted research use and supply its local path when prompted. Start in an empty parent directory. Use a separate Compose project so demonstration uploads have their own SQLite database and volume.
 
 ```powershell
 git clone https://github.com/DevaGhawat/PCBGuard-AI-Vision.git
@@ -36,7 +36,7 @@ Open the [local PCB preset](http://127.0.0.1:18115/?project=pcb), select the upl
 
 ## Permission for an examiner handoff
 
-The owner has no confirmed SRH or rights-holder authorization to supply this checkpoint externally. A successful hash comparison establishes file identity only. Before handoff, record who may provide the file to which examiners, for what use, and via which approved access-controlled channel. An SRH-restricted submission or file share is a candidate only after that scope and the applicable license obligations are confirmed. Until then the owner can demonstrate the authorized local installation. The repository supplies code and the original smoke fixture.
+The course supervisor accepted publication of the student-fine-tuned checkpoint. It is now available separately on Hugging Face; the downloaded file matches the recorded SHA-256. A successful hash comparison establishes file identity only, not licensing authorization. Independent upstream redistribution authorization remains unconfirmed. Use is subject to applicable upstream terms. The repository supplies code and the original smoke fixture.
 
 DeepPCB's maintainers limit the dataset to research use. The repository also contains MIT terms for software and associated documentation. Research use alone does not establish permission to redistribute the images or this trained artifact to examiners or the public. [Dataset notice](https://github.com/tangsanli5201/DeepPCB#notification) · [Software license](https://github.com/tangsanli5201/DeepPCB/blob/master/LICENSE)
 
