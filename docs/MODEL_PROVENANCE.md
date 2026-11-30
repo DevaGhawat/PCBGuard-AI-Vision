@@ -63,13 +63,7 @@ Training and evaluation scripts are maintained in
 the repository. See MODEL_EVALUATION.md for the
 evaluation protocol and recorded results.
 
-The specialist checkpoint is subject to applicable
-Ultralytics licensing terms. External redistribution
-authorization has not been confirmed. The checkpoint
-is therefore excluded from the public release.
-Training scripts, model provenance and evaluation
-results are provided for permitted research use.
-The generic annotation workflow does not require it.
+The evaluated checkpoint is available separately on [Hugging Face](https://huggingface.co/DevendraG1/Annotra-YOLO11n-DeepPCB) ([direct download](https://huggingface.co/DevendraG1/Annotra-YOLO11n-DeepPCB/resolve/main/best.pt)). The downloaded file was verified against the SHA-256 above. The original GitHub v1.0.0 release remains unchanged. The course supervisor accepted publication of the student-fine-tuned checkpoint; this is not independent upstream redistribution authorization. Applicable Ultralytics licensing and DeepPCB research-use terms remain relevant. No DeepPCB images are distributed with the checkpoint. Training scripts and evaluation records are provided for permitted research use. The generic annotation workflow does not require it.
 
 ## Verified application runtime
 
